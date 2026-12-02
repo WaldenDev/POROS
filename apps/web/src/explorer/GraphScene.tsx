@@ -26,11 +26,15 @@ type Props = {
   onTopic: (topic: string) => void;
   onClose: () => void;
   selectionMode: boolean;
+  selectionLocked?: boolean;
   pickedIds: Set<string>;
   onToggleProject: (repo: Repo) => void;
   showTopics?: boolean;
+  showLinks?: boolean;
   routeId?: string;
   onRoute?: (id: string) => void;
+  preserveCamera?: boolean;
+  onRelations?: (ids: string[]) => void;
 };
 export default function GraphScene({
   data,
@@ -41,11 +45,15 @@ export default function GraphScene({
   onTopic,
   onClose,
   selectionMode,
+  selectionLocked = false,
   pickedIds,
   onToggleProject,
   showTopics = true,
+  showLinks = true,
   routeId = "",
   onRoute,
+  preserveCamera = false,
+  onRelations,
 }: Props) {
   const routeView = useMemo(
     () => routeNeighborhood(data.atlas, routeId),
@@ -76,6 +84,9 @@ export default function GraphScene({
     cancelSelectionFocus();
     fit(size.width < 600 ? 110 : 155, node => pickedIds.has(node.id));
   }
+  useEffect(() => {
+    if (preserveCamera) cancelSelectionFocus();
+  }, [preserveCamera]);
   useEffect(() => {
     const count = localSelection.length;
     if (count >= 2) selectionFocusTimer.current = setTimeout(focusSelection, 1700);
@@ -159,7 +170,7 @@ export default function GraphScene({
   }
   const fitted = useRef(false);
   useEffect(() => {
-    if (!fitted.current) return;
+    if (!fitted.current || preserveCamera) return;
     const frame = requestAnimationFrame(() => {
       if (localSelection.length >= 2) focusSelection();
       else if (selected) focus(selected);
@@ -170,7 +181,7 @@ export default function GraphScene({
     return () => cancelAnimationFrame(frame);
   }, [size.width, size.height]);
   useEffect(() => {
-    fitted.current = false;
+    if (!preserveCamera) fitted.current = false;
   }, [topology, anchor]);
   const relatedTopics = new Set(
     data.repos
@@ -185,7 +196,7 @@ export default function GraphScene({
         !!n.repo?.topics.includes(topic);
   function pick(node: GraphNode) {
     if (node.repo) {
-      if (selectionMode) {
+      if (selectionMode && !selectionLocked) {
         if (pickedIds.has(node.id) || pickedIds.size < MAX_SELECTION)
           onToggleProject(node.repo);
         return;
@@ -197,7 +208,7 @@ export default function GraphScene({
     }
   }
   return (
-    <div className="graph-scene" ref={host} aria-label="GitHub 项目三维图谱" data-selection-volume={localSelection.length >= 2} onPointerDown={cancelSelectionFocus} onWheel={cancelSelectionFocus}>
+    <div className="graph-scene" ref={host} aria-label="GitHub 项目三维图谱" data-show-topics={showTopics} data-show-links={showLinks} data-selection-volume={localSelection.length >= 2} onPointerDown={cancelSelectionFocus} onWheel={cancelSelectionFocus}>
       <ForceGraph<GraphNode>
         ref={graph}
         graphData={scene}
@@ -249,6 +260,7 @@ export default function GraphScene({
           return source && relevant(source) ? "#77b7b0" : "#475d65";
         }}
         linkOpacity={0.55}
+        linkVisibility={showLinks}
         linkWidth={(link) =>
           pickedIds.has(endpoint(link.source as string | GraphNode)) &&
           pickedIds.has(endpoint(link.target as string | GraphNode))
@@ -287,6 +299,12 @@ export default function GraphScene({
           )
         }
         onLinkClick={(link) => {
+          const ids = (link as GraphLink).relations?.flatMap(edge => edge.knowledge ? [edge.knowledge.id] : []) ?? [];
+          if (ids.length) {
+            cancelSelectionFocus();
+            onRelations?.(ids);
+            return;
+          }
           if (selectionMode) return;
           if (link.kind !== "explore_relation") return;
           const target = scene.nodes.find(
@@ -311,14 +329,14 @@ export default function GraphScene({
         selected={selected}
         topic={topic}
         highlightedIds={routeView?.members}
-        selectionMode={selectionMode}
+        selectionMode={selectionMode && !selectionLocked}
         pickedIds={pickedIds}
         onPick={pick}
       />
       {selectionMode && (
         <div className="graph-selection-status" role="status">
           <span />
-          多选模式{" "}
+          {selectionLocked ? "本轮选集" : "多选模式"}{" "}
           <strong>
             {pickedIds.size} / {MAX_SELECTION}
           </strong>
@@ -337,7 +355,7 @@ export default function GraphScene({
           </span>
         )}
         {data.atlas && <span>橙色节点 · 资料 / 示例</span>}
-        <span>{data.atlas ? "橙线 · 文档声明 / 紫线 · 推断" : "关联线索"}</span>
+        {showLinks && <span>{data.atlas ? "橙线 · 文档声明 / 紫线 · 推断" : "关联线索"}</span>}
       </div>
       <div className="graph-controls">
         {!!scene.nodes.filter((node) => pickedIds.has(node.id)).length && (
@@ -382,8 +400,8 @@ export default function GraphScene({
           <Crosshair size={18} />
         </button>
       </div>
-      <div className="graph-count">
-        {scene.nodes.length} NODES / {scene.links.length} LINKS
+      <div className="graph-count" hidden aria-hidden="true">
+        {scene.nodes.length} NODES / {showLinks ? scene.links.length : 0} LINKS
       </div>
     </div>
   );

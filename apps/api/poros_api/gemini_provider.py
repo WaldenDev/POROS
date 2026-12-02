@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import json
 import re
-from http.client import RemoteDisconnected
 from typing import Any
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from .config import get_settings
+from .llm_resilience import TRANSPORT_ERRORS, http_failure, network_failure, request_timeout
 
 
 from .llm_contracts import LLMProviderError as GeminiProviderError
@@ -67,22 +67,25 @@ def request_gemini_json(system: str, prompt: str) -> dict[str, Any]:
         method="POST",
     )
     try:
-        with urlopen(request, timeout=get_settings().gemini_timeout_seconds) as response:
+        with urlopen(request, timeout=request_timeout(get_settings().gemini_timeout_seconds)) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
-        raise GeminiProviderError(f"Gemini API returned HTTP {exc.code}; check key, model, quota and permissions.") from None
-    except URLError:
-        raise GeminiProviderError("Gemini API request failed; check network access.") from None
-    except RemoteDisconnected as exc:
-        raise GeminiProviderError("Gemini API connection closed before a response was returned.") from exc
-    except TimeoutError as exc:
-        raise GeminiProviderError("Gemini API request timed out") from exc
-
-    parts = payload.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-    text = "\n".join(str(part.get("text", "")) for part in parts if part.get("text"))
-    if not text:
-        raise GeminiProviderError("Gemini returned an empty response.")
+        raise http_failure(exc.code, exc.headers) from None
+    except TRANSPORT_ERRORS as exc:
+        raise network_failure(exc) from None
+    except ValueError:
+        raise GeminiProviderError("Gemini returned an invalid envelope.", code="invalid_response", retryable=True) from None
     try:
+        if payload.get("promptFeedback", {}).get("blockReason"):
+            raise GeminiProviderError("Gemini blocked this request.", code="blocked")
+        candidate = payload.get("candidates", [{}])[0]
+        reason = candidate.get("finishReason")
+        if reason == "MAX_TOKENS":
+            raise GeminiProviderError("Gemini output was truncated.", code="incomplete_response")
+        if reason not in (None, "STOP"):
+            raise GeminiProviderError("Gemini blocked this response.", code="blocked")
+        parts = candidate.get("content", {}).get("parts", [])
+        text = "\n".join(str(part.get("text", "")) for part in parts if part.get("text"))
         return extract_json_object(text)
-    except (json.JSONDecodeError, ValueError) as exc:
-        raise GeminiProviderError("Gemini returned invalid JSON.") from exc
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        raise GeminiProviderError("Gemini returned empty or invalid JSON.", code="invalid_response", retryable=True) from None

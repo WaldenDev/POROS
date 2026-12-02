@@ -1,4 +1,5 @@
-import type { Atlas, Fact, Repo } from "./contracts";
+import type { ReactNode } from "react";
+import type { Atlas, Fact, KnowledgeRelation, Repo } from "./contracts";
 import { relationKinds, roles } from "./contracts";
 
 const factNames = {
@@ -7,15 +8,23 @@ const factNames = {
   interface: "接口与关联",
   boundary: "边界与条件",
 };
+export function citationLabel(citation: Fact["citation"]) {
+  const source = citation.path || (citation.kind === "readme" ? "README" :
+    citation.kind === "code" ? "代码" : citation.kind === "documentation" ? "文档" : "仓库描述");
+  const lines = citation.end_line > citation.start_line ? `L${citation.start_line}-L${citation.end_line}` : `L${citation.start_line}`;
+  return [source, citation.commit, lines].filter(Boolean).join(" · ");
+}
 export function Evidence({
   facts,
   repoName,
+  open = false,
 }: {
   facts: Fact[];
   repoName?: (id: string) => string;
+  open?: boolean;
 }) {
   return (
-    <details className="atlas-evidence">
+    <details className="atlas-evidence" open={open}>
       <summary>查看原文 · {facts.length}</summary>
       {facts.map((fact) => (
         <div key={fact.id}>
@@ -27,15 +36,41 @@ export function Evidence({
           <small>{fact.claim}</small>
           <blockquote>{fact.citation.excerpt}</blockquote>
           <a href={fact.citation.url} target="_blank" rel="noreferrer">
-            {fact.citation.kind === "readme"
-              ? `README · L${fact.citation.start_line}`
-              : "仓库描述"}{" "}
+            {citationLabel(fact.citation)}{" "}
             ↗
           </a>
         </div>
       ))}
     </details>
   );
+}
+
+export function GroundedRelation({ relation, facts, repoName, children, expandedEvidence = false }: {
+  relation: KnowledgeRelation;
+  facts: Fact[];
+  repoName: (id: string) => string;
+  children?: ReactNode;
+  expandedEvidence?: boolean;
+}) {
+  return <article className="knowledge-relation">
+    <small>{relationKinds[relation.kind]} · {relation.basis === "documented"
+      ? relation.kind === "references" ? "原文链接，不代表集成" : "文档声明，未实测"
+      : relation.kind === "complements" ? "可能协作，尚未验证" : "模型对比，非功能等价"}</small>
+    {children}
+    {relation.design_question && <h3 className="knowledge-design-question">{relation.design_question}</h3>}
+    <p>{relation.claim}</p>
+    {["integrates", "references"].includes(relation.kind) && <p className="knowledge-direction">
+      {repoName(relation.source)} → {repoName(relation.target)}
+    </p>}
+    <p className="knowledge-distinction">区别与边界：{relation.distinction}</p>
+    {relation.significance && <p><strong>值得关注：</strong>{relation.significance}</p>}
+    {!!relation.pending_checks?.length && <div className="knowledge-conditions">
+      <small>{relation.kind === "same_problem" ? "比较时待确认" : "组合前待确认"}</small>
+      <ul>{relation.pending_checks.map(check => <li key={check}>{check}</li>)}</ul>
+    </div>}
+    {relation.review && <p className="knowledge-review">判断依据：{relation.review.reason}</p>}
+    <Evidence repoName={repoName} facts={facts.filter(fact => relation.fact_ids.includes(fact.id))} open={expandedEvidence} />
+  </article>;
 }
 
 export default function AtlasKnowledge({
@@ -108,58 +143,14 @@ export default function AtlasKnowledge({
             atlas?.understandings.find((item) => item.repo_id === other)
               ?.name || other;
           return (
-            <article key={relation.id} className="knowledge-relation">
-              <small>
-                {relationKinds[relation.kind]} ·{" "}
-                {relation.basis === "documented"
-                  ? relation.kind === "references"
-                    ? "原文链接，不代表集成"
-                    : "文档声明，未实测"
-                  : relation.kind === "complements"
-                    ? "可能协作，尚未验证"
-                    : "模型对比，非功能等价"}
-              </small>
+            <GroundedRelation key={relation.id} relation={relation} facts={facts} repoName={repoName}>
               <button
                 className="knowledge-target"
                 onClick={() => onSelect(other)}
               >
                 {name}
               </button>
-              <p>{relation.claim}</p>
-              {["integrates", "references"].includes(relation.kind) && (
-                <p className="knowledge-direction">
-                  {repoName(relation.source)} → {repoName(relation.target)}
-                </p>
-              )}
-              <p className="knowledge-distinction">
-                区别与边界：{relation.distinction}
-              </p>
-              {!!relation.pending_checks?.length && (
-                <div className="knowledge-conditions">
-                  <small>
-                    {relation.kind === "same_problem"
-                      ? "比较时待确认"
-                      : "组合前待确认"}
-                  </small>
-                  <ul>
-                    {relation.pending_checks.map((check) => (
-                      <li key={check}>{check}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {relation.review && (
-                <p className="knowledge-review">
-                  判断依据：{relation.review.reason}
-                </p>
-              )}
-              <Evidence
-                repoName={repoName}
-                facts={facts.filter((fact) =>
-                  relation.fact_ids.includes(fact.id),
-                )}
-              />
-            </article>
+            </GroundedRelation>
           );
         })}
       </div>

@@ -10,6 +10,8 @@ export const DEFAULT_FILTERS: SearchFilters = {
   pushed_days: null,
 };
 
+export const STAR_PRESETS = [0, 100, 500, 1000, 5000, 10000, 50000];
+
 export function sameFilters(a: SearchFilters, b: SearchFilters) {
   return (
     a.min_stars === b.min_stars &&

@@ -7,6 +7,7 @@ from importlib.util import find_spec
 from .config import env_value, get_settings
 from .gemini_provider import request_gemini_json
 from .llm_contracts import LLMProviderError
+from .llm_resilience import complete_with_retry
 from .openai_provider import configuration, request_openai_json
 
 
@@ -36,6 +37,10 @@ def llm_available() -> bool:
 
 def request_llm_json(system: str, prompt: str) -> dict:
     provider = llm_provider()
+    return complete_with_retry(lambda: _request_once(provider, system, prompt), provider)
+
+
+def _request_once(provider: str, system: str, prompt: str) -> dict:
     if provider == "gemini":
         return request_gemini_json(system, prompt)
     if provider == "openai":

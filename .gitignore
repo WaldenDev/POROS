@@ -15,9 +15,16 @@ data/*.db
 data/*.db-*
 data/atlas-evaluation/
 data/atlas-acceptance-*/
+data/dossier-backfill-*/
 *.log
 *.sqlite
 *.sqlite3
+*.sqlite-*
+*.sqlite.*.tmp
+data/backups/
+*.documents/
+*.code-cache/
+*.documents.*.tmp/
 .pytest_cache/
 .ruff_cache/
 .coverage

@@ -13,6 +13,7 @@ from .atlas_map_service import build_map
 from .atlas_sources import NAME, collect_snapshot, digest
 from .atlas_store import AtlasStore
 from .github_client import GitHubProviderError
+from .llm_resilience import call_context
 
 router = APIRouter(prefix="/api/explore/atlas")
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="poros-atlas")
@@ -22,6 +23,7 @@ _jobs = {}
 
 def _work(job_id, payload):
     from .explorer import cached
+    calls = {}
 
     def update(**values):
         with _lock:
@@ -30,6 +32,10 @@ def _work(job_id, payload):
             if values.get("status") in {"completed", "failed"}:
                 _jobs[job_id]["finished"] = monotonic()
             _jobs[job_id].update(values)
+
+    def model_event(value):
+        calls[value["call_id"]] = value
+        update(model_call=value, model_calls=list(calls.values()))
 
     try:
         update(status="running", stage="sources", completed=0)
@@ -51,14 +57,15 @@ def _work(job_id, payload):
             )
             return
         store = AtlasStore()
-        result = build_map(
-            snapshots,
-            payload.query,
-            store,
-            progress=lambda stage, completed, total, preview: update(
-                stage=stage, completed=completed, total=total, preview=preview
-            ),
-        )
+        with call_context(on_event=model_event):
+            result = build_map(
+                snapshots,
+                payload.query,
+                store,
+                progress=lambda stage, completed, total, preview: update(
+                    stage=stage, completed=completed, total=total, preview=preview
+                ),
+            )
         result["warnings"] = failures + result["warnings"]
         result["coverage"] = {
             "total": len(payload.repositories),

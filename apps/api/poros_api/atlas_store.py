@@ -1,46 +1,46 @@
 """Append-only analysis revisions; a successful revision alone advances the scope head."""
 
 import json
-import sqlite3
 from pathlib import Path
 
 from .atlas_sources import now
 from .config import get_settings
+from .database import connect, migrate
+from .database_migrations import atlas_v1
+from .project_library import ProjectLibrary
 
 
 class AtlasStore:
     def __init__(self, path=None):
         self.path = Path(path or get_settings().db_path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.connect() as conn:
-            conn.executescript("""
-                CREATE TABLE IF NOT EXISTS atlas_sources (
-                    hash TEXT PRIMARY KEY, repo_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS atlas_understandings (
-                    cache_key TEXT PRIMARY KEY, payload TEXT NOT NULL, created_at TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS atlas_maps (
-                    id TEXT PRIMARY KEY, scope TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS atlas_heads (
-                    scope TEXT PRIMARY KEY, map_id TEXT NOT NULL);
-                CREATE INDEX IF NOT EXISTS atlas_maps_scope ON atlas_maps(scope, created_at);
-                CREATE TABLE IF NOT EXISTS atlas_checkpoints (
-                    cache_key TEXT PRIMARY KEY, payload TEXT NOT NULL, created_at TEXT NOT NULL);
-            """)
+        migrate(self.path, "atlas", [atlas_v1])
+        self.library = ProjectLibrary(self.path)
 
     def connect(self):
-        return sqlite3.connect(self.path, timeout=15)
+        return connect(self.path)
 
     def snapshot(self, snapshot):
+        self.library.archive_snapshot(snapshot)
         with self.connect() as conn:
             conn.execute(
                 "INSERT OR IGNORE INTO atlas_sources VALUES (?, ?, ?, ?)",
                 (
                     snapshot["hash"],
                     snapshot["repo_id"],
-                    json.dumps(snapshot, ensure_ascii=False),
+                    json.dumps({k: v for k, v in snapshot.items() if k != "full_documents"}, ensure_ascii=False),
                     now(),
                 ),
             )
+
+    def record_dossier(self, item, focus, model, prompt_version):
+        # Cached facts keep their original source revision, not today's permalink.
+        with self.connect() as conn:
+            mapped = conn.execute("SELECT 1 FROM reading_sources WHERE snapshot_hash=? LIMIT 1", (item["snapshot_hash"],)).fetchone()
+            source = conn.execute("SELECT payload FROM atlas_sources WHERE hash=?", (item["snapshot_hash"],)).fetchone() if not mapped else None
+        if source:
+            self.library.archive_snapshot(json.loads(source[0]))
+        return self.library.save_dossier(item, kind="focused" if focus.strip() else "baseline",
+                                         focus=focus, model=model, prompt_version=prompt_version)
 
     def understanding(self, key):
         with self.connect() as conn:
@@ -78,8 +78,13 @@ class AtlasStore:
                 (key, json.dumps(value, ensure_ascii=False), now()),
             )
 
+    def discard_checkpoints(self, keys):
+        with self.connect() as conn:
+            conn.executemany("DELETE FROM atlas_checkpoints WHERE cache_key=?", ((key,) for key in keys))
+
     def save_map(self, key, scope, value):
         with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             previous = conn.execute(
                 "SELECT map_id FROM atlas_heads WHERE scope=?", (scope,)
             ).fetchone()

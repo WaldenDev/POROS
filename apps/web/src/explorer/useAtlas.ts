@@ -123,6 +123,7 @@ export function useAtlas() {
     }
   }
   return {
+    accept: (value: Atlas | undefined) => { reset(); setResult(value); },
     result,
     progress,
     error,
