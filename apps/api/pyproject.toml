@@ -4,6 +4,11 @@ version = "0.1.0"
 description = "Evidence-grounded GitHub Explorer backend."
 requires-python = ">=3.12"
 dependencies = [
+  "markdown-it-py>=4,<5",
+  "tree-sitter>=0.25.2,<0.26",
+  "tree-sitter-python>=0.25,<0.26",
+  "tree-sitter-typescript>=0.23.2,<0.24",
+  "tree-sitter-javascript>=0.25,<0.26",
   "fastapi>=0.116.0",
   "uvicorn[standard]>=0.35.0",
   "pydantic>=2.11.0",

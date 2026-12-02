@@ -7,6 +7,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .config import env_bool, env_int, env_value, get_settings
 from .llm_contracts import LLMProviderError
+from .llm_resilience import TRANSPORT_ERRORS, http_failure, network_failure, request_timeout
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -54,22 +55,41 @@ def request_openai_json(system: str, prompt: str) -> dict:
     })
     try:
         with build_opener(NoRedirect()).open(
-            request, timeout=env_int("POROS_OPENAI_TIMEOUT_SECONDS", 90, 5, 300)
+            request, timeout=request_timeout(env_int("POROS_OPENAI_TIMEOUT_SECONDS", 90, 5, 300))
         ) as response:
             payload = json.load(response)
     except HTTPError as exc:
-        hints = {401: "check API key", 403: "check model permissions", 404: "check base URL and model",
-                 429: "check quota or rate limit", 400: "check model and JSON mode support"}
-        raise LLMProviderError(f"Model API HTTP {exc.code}: {hints.get(exc.code, 'check provider availability')}.") from None
-    except (OSError, ValueError):
-        raise LLMProviderError("Model API unavailable or invalid response; check network, timeout and base URL.") from None
+        raise http_failure(exc.code, exc.headers) from None
+    except TRANSPORT_ERRORS as exc:
+        raise network_failure(exc) from None
+    except ValueError:
+        raise LLMProviderError("Model returned an invalid envelope.", code="invalid_response", retryable=True,
+                               response_issue="envelope_json") from None
     try:
         choice = payload["choices"][0]
-        if choice.get("finish_reason") not in (None, "stop"):
-            raise ValueError("Incomplete completion")
-        result = json.loads(choice["message"]["content"])
-        if not isinstance(result, dict):
-            raise ValueError("Not a JSON object")
-        return result
-    except (KeyError, IndexError, TypeError, ValueError):
-        raise LLMProviderError("Model returned empty, incomplete or invalid JSON; use a JSON-capable chat model.") from None
+        reason = choice.get("finish_reason")
+        message = choice["message"]
+        refusal = message.get("refusal")
+        content = message.get("content")
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        raise LLMProviderError("Model returned an invalid envelope structure.", code="invalid_response", retryable=True,
+                               response_issue="envelope_shape") from None
+    if reason == "content_filter" or refusal:
+        raise LLMProviderError("Model refused this request.", code="blocked")
+    if reason not in (None, "stop"):
+        raise LLMProviderError("Model returned an incomplete completion.", code="incomplete_response")
+    if content is None or isinstance(content, str) and not content.strip():
+        raise LLMProviderError("Model returned empty content.", code="invalid_response", retryable=True,
+                               response_issue="empty_content")
+    if not isinstance(content, str):
+        raise LLMProviderError("Model returned unsupported content.", code="invalid_response", retryable=True,
+                               response_issue="content_type")
+    try:
+        result = json.loads(content)
+    except ValueError:
+        raise LLMProviderError("Model content is not valid JSON.", code="invalid_response", retryable=True,
+                               response_issue="content_json") from None
+    if not isinstance(result, dict):
+        raise LLMProviderError("Model JSON is not an object.", code="invalid_response", retryable=True,
+                               response_issue="result_shape")
+    return result

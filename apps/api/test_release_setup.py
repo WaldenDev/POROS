@@ -16,6 +16,10 @@ from poros_api.public_main import app
 
 class ReleaseSetupTests(unittest.TestCase):
     def setUp(self):
+        for target in ("poros_api.public_main.AtlasStore", "poros_api.public_main.get_session_store"):
+            storage = patch(target)
+            storage.start()
+            self.addCleanup(storage.stop)
         self.env = patch.dict(os.environ, {
             "POROS_LLM_PROVIDER": "openai", "POROS_OPENAI_BASE_URL": "https://example.test/v1",
             "POROS_OPENAI_API_KEY": "private-test-key", "POROS_OPENAI_MODEL": "test-model",
@@ -25,11 +29,21 @@ class ReleaseSetupTests(unittest.TestCase):
         env_file = patch.object(config, "load_env")
         env_file.start()
         self.addCleanup(env_file.stop)
+        sleep = patch("poros_api.llm_resilience.time.sleep")
+        sleep.start()
+        self.addCleanup(sleep.stop)
 
     def response(self, payload):
         response = MagicMock()
         response.__enter__.return_value = io.StringIO(json.dumps(payload))
         return response
+
+    def test_recovery_runs_at_application_start_not_on_requests(self):
+        with patch("poros_api.public_main.get_session_store") as storage, TestClient(app) as client:
+            storage.return_value.recover_interrupted.assert_called_once_with()
+            client.get("/api/health")
+            client.get("/api/health")
+            storage.return_value.recover_interrupted.assert_called_once_with()
 
     def test_compatible_request_and_dispatch(self):
         payload = {"choices": [{"message": {"content": '{"ok":true}'}, "finish_reason": "stop"}]}
@@ -109,6 +123,16 @@ class ReleaseSetupTests(unittest.TestCase):
                     self.assertEqual(error.exception.code, 1)
                 configure.assert_called_once_with()
                 check.assert_called_once_with()
+
+    def test_github_update_preserves_model_config(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / ".env"
+            path.write_text("# existing\nGITHUB_TOKEN=old\nPOROS_OPENAI_MODEL=test-model\n")
+            with patch.object(setup, "getpass", return_value="new-test-token"), patch("sys.stdout", new_callable=io.StringIO) as out:
+                setup.update_github(path)
+            self.assertEqual(path.read_text(), "# existing\nPOROS_OPENAI_MODEL=test-model\nGITHUB_TOKEN=new-test-token\n")
+            self.assertNotIn("new-test-token", out.getvalue())
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_public_routes_do_not_include_legacy_workbench(self):
         with TestClient(app) as client:

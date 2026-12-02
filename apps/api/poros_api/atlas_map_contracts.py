@@ -24,7 +24,7 @@ class RelationReviewDraft(StrictModel):
     verdict: Literal["retain", "omit", "reference_only"]
     endpoint_scope: Literal["repositories", "external_example", "unclear"]
     reason: str = Field(min_length=8, max_length=240)
-    fact_ids: list[str] = Field(min_length=1, max_length=6)
+    fact_ids: list[str] = Field(min_length=1, max_length=48)
     claim: str | None = Field(default=None, max_length=280)
     distinction: str | None = Field(default=None, max_length=280)
     pending_checks: list[str] = Field(default_factory=list, max_length=3)

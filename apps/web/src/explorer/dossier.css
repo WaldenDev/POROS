@@ -1,0 +1,22 @@
+.project-dossier { border-top: 1px solid var(--ex-border); margin-top: 20px; padding-top: 18px; }
+.dossier-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; }
+.dossier-status > span { color: var(--ex-muted); }
+.dossier-meta, .dossier-provenance p { font-size: 12px; line-height: 1.6; color: var(--ex-muted); }
+.dossier-group { padding: 14px 0; border-bottom: 1px solid var(--ex-border); }
+.dossier-group h3 { margin: 0 0 8px; font-size: 14px; }
+.dossier-fact p, .dossier-group li { font-size: 14px; line-height: 1.75; margin: 6px 0; }
+.dossier-group ul { padding-left: 20px; }
+.dossier-group summary, .dossier-provenance summary { cursor: pointer; font-size: 12px; color: var(--ex-muted); margin: 8px 0; }
+.dossier-provenance { margin: 14px 0; }
+.dossier-source-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.dossier-source-actions a, .dossier-source-actions button, .dossier-provenance button { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
+.dossier-source { margin-top: 16px; border-top: 1px solid var(--ex-border); padding-top: 12px; }
+.dossier-source header, .dossier-source footer { display: flex; align-items: center; gap: 8px; padding: 8px 0; font-size: 12px; }
+.dossier-source header strong, .dossier-source footer span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dossier-source button { min-width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; }
+.source-lines { max-height: 320px; overflow-y: auto; background: var(--ex-surface-soft, var(--ex-surface)); border-block: 1px solid var(--ex-border); padding: 8px 0; }
+.source-lines > div { display: grid; grid-template-columns: 40px minmax(0, 1fr); font-size: 12px; line-height: 1.7; }
+.source-lines span { color: var(--ex-muted); user-select: none; text-align: right; padding-right: 10px; }
+.source-lines code { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 6px; }
+.dossier-focused { margin-top: 16px; border-top: 1px solid var(--ex-border); padding-top: 12px; }
+.dossier-focused > summary { font-size: 13px; cursor: pointer; }

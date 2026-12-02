@@ -1,0 +1,49 @@
+.graph-toolbar { position: relative; padding: 7px 12px; border-top: 1px solid var(--ex-border); background: var(--ex-subtle); }
+.graph-tool-row { display: flex; align-items: center; gap: 10px; min-height: 32px; min-width: 0; }
+.graph-toolbar .view-switch { flex-shrink: 0; padding: 0; margin-right: 0; border: 0; background: transparent; }
+.graph-toolbar .view-switch button { height: 32px; min-height: 32px; padding: 5px 8px; }
+.graph-project-count { color: var(--ex-muted); font-size: 12px; white-space: nowrap; }
+.graph-tool-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.graph-toolbar .graph-history { margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--ex-border); }
+.graph-toolbar .graph-history > button { min-height: 30px; width: 30px; height: 30px; padding: 5px; }
+.graph-toolbar .search-filters, .graph-display { margin: 0; padding: 0; border: 0; }
+.graph-toolbar summary { list-style: none; }
+.graph-toolbar summary::-webkit-details-marker { display: none; }
+.graph-toolbar .search-filters > summary, .graph-display > summary, .graph-toolbar .selection-toggle {
+  display: flex; align-items: center; gap: 5px; padding: 5px 8px; min-height: 32px; height: 32px; max-width: none;
+  border: 1px solid transparent; border-radius: 4px; font-size: 12px; cursor: pointer; color: var(--ex-muted); background: transparent;
+}
+.graph-toolbar summary:hover, .graph-toolbar details[open] > summary { background: var(--ex-hover); color: var(--ex-ink); }
+.graph-toolbar summary:focus-visible { outline: 2px solid var(--ex-accent); outline-offset: 2px; }
+.graph-options-panel { position: absolute; bottom: calc(100% + 6px); right: 12px; z-index: 10; width: 208px; max-width: calc(100% - 24px); max-height: min(480px, 65dvh); overflow-y: auto; padding: 14px; border: 1px solid var(--ex-border-strong); border-radius: 6px; background: var(--ex-surface); box-shadow: 0 8px 28px #0003; }
+.graph-options-panel > label { display: flex; align-items: center; gap: 8px; padding: 7px 0; font-size: 13px; }
+.graph-options-panel input[type="checkbox"] { accent-color: var(--ex-accent); }
+.graph-toolbar .filter-panel { width: 368px; }
+.filter-panel h3 { font-size: 12px; margin: 0 0 10px; color: var(--ex-muted); }
+.graph-toolbar .filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 0; }
+.graph-toolbar .filter-fields label { flex: none; }
+.graph-toolbar .filter-actions { grid-column: 1 / -1; }
+.topic-filter { border-bottom: 1px solid var(--ex-border); padding-bottom: 14px; margin-bottom: 14px; }
+.topic-filter > input { width: 100%; min-width: 0; height: 34px; padding: 6px 8px; border: 1px solid var(--ex-border); border-radius: 4px; color: var(--ex-ink); background: var(--ex-subtle); font: inherit; font-size: 13px; }
+.topic-filter nav { display: flex; flex-wrap: wrap; gap: 5px; max-height: 132px; overflow-y: auto; margin-top: 10px; }
+.explorer .topic-filter nav button { min-height: 28px; padding: 3px 7px; border: 0; font-size: 12px; background: transparent; overflow-wrap: anywhere; text-align: left; }
+.explorer .topic-filter button[aria-pressed="true"] { background: var(--ex-accent-soft); color: var(--ex-accent); }
+.graph-active-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 5px; font-size: 11px; color: var(--ex-muted); }
+.explorer .graph-active-filters button { min-height: 25px; padding: 3px 7px; font-size: 11px; max-width: 100%; overflow-wrap: anywhere; background: var(--ex-accent-soft); color: var(--ex-accent); border: 0; }
+.graph-active-filters button svg { flex-shrink: 0; }
+.graph-tool-status { font-size: 12px; color: var(--ex-muted); margin: 5px 0 0; overflow-wrap: anywhere; }
+.explorer .inspector-tabs button { min-height: 30px; padding: 5px 12px; }
+@media (max-width: 1150px) {
+  .graph-toolbar .view-switch button > span, .graph-tool-actions > button > span,
+  .graph-toolbar .search-filters > summary > span, .graph-display > summary > span { display: none; }
+}
+@media (max-width: 760px) {
+  .graph-toolbar { padding: 6px 8px; }
+  .graph-tool-row { gap: 4px; flex-wrap: wrap; }
+  .graph-project-count { font-size: 11px; }
+  .graph-tool-actions { gap: 0; }
+  .graph-toolbar .graph-history { gap: 0; margin-left: 0; padding-left: 4px; }
+  .graph-toolbar .graph-history > button { width: 26px; min-width: 26px; }
+  .graph-toolbar .graph-history > span { min-width: 32px; }
+  .graph-options-panel { right: 8px; max-width: calc(100% - 16px); }
+}

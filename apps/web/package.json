@@ -18,6 +18,8 @@
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-force-graph-3d": "^1.29.2",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "three": "^0.187.0",
     "three-spritetext": "^1.10.0",
     "typescript": "^6.0.3",

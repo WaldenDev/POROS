@@ -130,6 +130,7 @@ body:has(.explorer) {
   margin-top: 8px !important;
   font-size: 12px;
 }
+.knowledge-design-question { margin: 12px 0 6px; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
 .knowledge-date {
   display: block;
   margin-top: 15px;
@@ -536,7 +537,8 @@ body:has(.explorer) {
   margin-top: 18px;
 }
 .repo-description {
-  font-size: 13px;
+  font-size: 15px;
+  line-height: 1.75;
   color: var(--ex-muted);
   overflow-wrap: anywhere;
 }
@@ -552,7 +554,7 @@ body:has(.explorer) {
   gap: 6px;
 }
 .inspector dl {
-  font-size: 12px;
+  font-size: 14px;
   border-block: 1px solid var(--ex-border);
   padding: 12px 0;
 }
@@ -628,11 +630,12 @@ body:has(.explorer) {
   min-width: 0;
   flex: 1;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: 14px;
+  line-height: 1.6;
 }
 .repo-index small {
   display: block;
-  font-size: 10px;
+  font-size: 13px;
   color: var(--ex-muted);
   margin-top: 3px;
 }
@@ -668,12 +671,13 @@ body:has(.explorer) {
 }
 .repo-grid p {
   margin: 16px 0;
-  font-size: 12px;
+  font-size: 15px;
+  line-height: 1.75;
   color: var(--ex-muted);
   overflow-wrap: anywhere;
 }
 .repo-grid small {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--ex-warning);
 }
 .repo-grid footer {

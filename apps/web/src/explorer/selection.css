@@ -1,10 +1,10 @@
 .project-selection {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-rows: 34px 14px;
+  grid-template-rows: 34px;
   gap: 2px 12px;
   min-width: 0;
-  padding: 7px 16px;
+  padding: 4px 12px;
   border-top: 1px solid var(--ex-border);
   background: var(--ex-subtle);
 }
@@ -15,6 +15,7 @@
   align-items: center;
 }
 .selection-heading h2 {
+  margin: 0;
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -50,7 +51,7 @@
   white-space: nowrap;
   font-size: 11px;
 }
-.selection-actions small { font-size: 9px; }
+.selection-empty { font-size: 12px; color: var(--ex-muted); }
 .selection-slots {
   grid-column: 2;
   grid-row: 1;
@@ -60,11 +61,6 @@
   align-items: center;
   overflow-x: auto;
   scrollbar-width: thin;
-}
-.selection-placeholder {
-  color: var(--ex-muted);
-  font-size: 11px;
-  white-space: nowrap;
 }
 .selection-item {
   display: flex;
@@ -237,13 +233,14 @@
 }
 @media (max-width: 760px) {
   .project-selection {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: 34px 32px 14px;
-    gap: 4px 8px;
-    padding: 10px 14px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 32px auto;
+    gap: 2px 8px;
+    padding: 4px 12px;
   }
   .selection-actions {
-    grid-column: 2;
+    grid-column: 3;
+    grid-row: 1;
   }
   .selection-slots {
     grid-column: 1 / -1;

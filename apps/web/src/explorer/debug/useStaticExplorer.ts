@@ -21,8 +21,11 @@ export function useStaticExplorer(): ReturnType<typeof useExplorer> {
   const [selected, setSelected] = useState<Repo | null>(null);
   const [topic, setTopic] = useState("");
   return {
+    searchEpoch: 0,
+    acceptAgent: idle,
     data,
     atlas: {
+      accept: idle,
       result: snapshot.atlas,
       progress: undefined,
       error: "",
@@ -52,5 +55,6 @@ export function useStaticExplorer(): ReturnType<typeof useExplorer> {
     search: locked,
     expand: locked,
     retry: locked,
+    retryAdmission: locked,
   };
 }

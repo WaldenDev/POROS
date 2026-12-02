@@ -1,4 +1,4 @@
-"""Bounded public GitHub snapshots. Source positions survive prompt truncation."""
+"""Full public documents plus a bounded reading view with original positions."""
 
 import base64
 import hashlib
@@ -50,6 +50,7 @@ def collect_snapshot(name, fetch):
     name = item["full_name"]
     repo_id = str(item["id"])
     documents, warnings = [], []
+    full_documents = []
     if item.get("description"):
         documents.append(
             {
@@ -60,6 +61,7 @@ def collect_snapshot(name, fetch):
                 "start_line": 1,
             }
         )
+        full_documents.append(dict(documents[-1]))
     try:
         commit = fetch(
             path + "/commits/" + quote(item.get("default_branch", "HEAD"), safe="")
@@ -67,9 +69,19 @@ def collect_snapshot(name, fetch):
         readme = fetch(path + "/readme", {"ref": commit})
         if readme.get("encoding") != "base64" or readme.get("size", 0) > 1_000_000:
             raise ValueError("README too large or not base64")
-        content = base64.b64decode(readme.get("content", ""), validate=False).decode(
-            "utf-8", errors="replace"
-        )
+        encoded = "".join(readme.get("content", "").split())
+        if len(encoded) > 1_400_000:
+            raise ValueError("README exceeds the acquisition limit")
+        raw = base64.b64decode(encoded, validate=True)
+        if len(raw) > 1_000_000:
+            raise ValueError("README exceeds the acquisition limit")
+        content = raw.decode("utf-8")
+        revision = readme.get("sha", "")
+        file = quote(readme.get("path", "README.md"), safe="/")
+        url = f"https://github.com/{name}/blob/{commit}/{file}"
+        full_documents.append({"kind": "readme", "text": content, "start_line": 1,
+                               "path": readme.get("path", "README.md"), "url": url,
+                               "blob_sha": revision, "commit": commit})
         lines = content.splitlines(keepends=True)
         # Keep whole lines and original positions; avoid pretending omitted text was read.
         head, count = [], 0
@@ -88,9 +100,6 @@ def collect_snapshot(name, fetch):
             warnings.append(
                 "README 超出阅读预算，仅保留开头与结尾；未读取部分不能用于判断。"
             )
-        revision = readme.get("sha", "")
-        file = quote(readme.get("path", "README.md"), safe="/")
-        url = f"https://github.com/{name}/blob/{commit}/{file}"
         for index, (start, end) in enumerate(ranges):
             text = "".join(lines[start:end])
             if text.strip():
@@ -109,4 +118,5 @@ def collect_snapshot(name, fetch):
     except (GitHubProviderError, OSError, ValueError):
         warnings.append("README 不可用；当前仅有仓库描述，不能据此断言内部机制。")
     stable = {"repo_id": repo_id, "name": name, "documents": documents}
-    return {**stable, "hash": digest(stable), "fetched_at": now(), "warnings": warnings}
+    return {**stable, "hash": digest(stable), "fetched_at": now(), "warnings": warnings,
+            "full_documents": full_documents}

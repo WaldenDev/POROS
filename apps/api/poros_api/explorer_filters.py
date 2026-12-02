@@ -59,3 +59,9 @@ def matches_filters(item: dict, filters: SearchFilters, today: date) -> bool:
         except (TypeError, ValueError):
             return False
     return True
+
+
+def matches_repo_filters(repo: dict, filters: SearchFilters) -> bool:
+    return matches_filters({"stargazers_count": repo.get("stars", 0),
+                            "language": repo.get("language"), "pushed_at": repo.get("updated")},
+                           filters, datetime.now(timezone.utc).date())

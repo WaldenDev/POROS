@@ -272,7 +272,7 @@ export default function GraphLabels({
               )}
               {node.repo && (
                 <em>
-                  {node.repo.understanding?.facts.find(
+                  {node.repo.baseline_summary?.purpose || node.repo.understanding?.facts.find(
                     (fact) => fact.kind === "purpose",
                   )?.claim || node.repo.description}
                 </em>

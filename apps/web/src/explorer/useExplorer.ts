@@ -3,10 +3,12 @@ import { useAtlas } from "./useAtlas";
 import { DEFAULT_FILTERS, type SearchFilters } from "./searchFilters";
 import {
   fetchExplore,
+  fetchExploreProgress,
   repoPath,
   type Repo,
   type Result,
   type ExpansionMode,
+  type Atlas,
 } from "./api";
 import {
   expansionContext,
@@ -14,6 +16,7 @@ import {
   mergeExploration,
 } from "./explorationData";
 type Action = {
+  admission?: Result;
   query: string;
   page: number;
   filters: SearchFilters;
@@ -41,6 +44,7 @@ export function useExplorer() {
     [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0),
     [anchor, setAnchor] = useState<string | null>(null);
+  const [searchEpoch, setSearchEpoch] = useState(0);
   const request = useRef<AbortController | null>(null),
     detailRequest = useRef<AbortController | null>(null);
   const current = useRef(data);
@@ -73,7 +77,7 @@ export function useExplorer() {
     close();
   }
   async function run(action: Action) {
-    if (!action.repo) atlas.reset();
+    if (!action.repo && !action.admission) atlas.reset();
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -86,21 +90,35 @@ export function useExplorer() {
     setBusy(true);
     setError("");
     setNotice("");
+    const before = current.current;
     try {
-      const result = await fetchExplore<Result>(
-        action.repo ? repoPath(action.repo) + "/expand" : "/search",
-        action.repo
+      let result = await fetchExploreProgress<Result>(
+        action.admission ? "/admission" : action.repo ? repoPath(action.repo) + "/expand" : "/search",
+        action.admission ? { graph: action.admission, stream: true } : action.repo
           ? {
               page: action.page,
               mode: action.mode,
               seen_ids: action.seen_ids,
               known_ids: action.known_ids,
               filters: action.filters,
+              stream: true,
             }
-          : { query: action.query, page: action.page, filters: action.filters },
+          : { query: action.query, page: action.page, filters: action.filters, stream: true },
         controller.signal,
+        (partial, message) => {
+          if (controller.signal.aborted) return;
+          setNotice(message);
+          const next = action.repo || action.admission ? mergeExploration(before, partial) : partial;
+          setData(!next.repos.length && current.current.repos.length
+            ? { ...current.current, candidates: partial.candidates, candidate_edges: partial.candidate_edges, admission: partial.admission }
+            : next);
+        },
       );
       if (controller.signal.aborted) return;
+      if (result.admission && !result.repos.length && current.current.repos.length)
+        result = { ...current.current, candidates: result.candidates, candidate_edges: result.candidate_edges, warnings: result.warnings,
+          admission: { ...result.admission, retained_previous: true } };
+      if (result.admission) setNotice(`README 分析通过 ${result.admission.accepted} / ${result.admission.total} 个候选${result.admission.retained_previous ? "，保留原图谱" : ""}`);
       if (action.repo) {
         expandedPages.current.set(
           `${action.repo.id}/${action.mode}`,
@@ -110,7 +128,7 @@ export function useExplorer() {
             ...result,
             repos: [action.repo, ...result.repos],
           }),
-          added = explorationChanges(current.current, merged);
+          added = explorationChanges(before, merged);
         setData(merged);
         setAnchor(action.repo.id);
         setTopic("");
@@ -141,7 +159,8 @@ export function useExplorer() {
         setPage(action.page);
         setFilters(action.filters);
         setRevision((v) => v + 1);
-        if (!result.repos.length)
+        if (!action.admission && !result.admission?.retained_previous) setSearchEpoch(v => v + 1);
+        if (!result.repos.length && !result.admission)
           setNotice(
             "没有找到符合条件的项目，可降低最低 Star、放宽语言或提交时间，或更换关键词。",
           );
@@ -153,11 +172,12 @@ export function useExplorer() {
       if (request.current === controller) setBusy(false);
     }
   }
-  async function inspect(repo: Repo) {
+  async function inspect(repo: Repo, snapshotOnly = false) {
     detailRequest.current?.abort();
     const controller = new AbortController();
     detailRequest.current = controller;
     setSelected(repo);
+    if (snapshotOnly) { setDetailBusy(false); setDetailError(""); return; }
     setDetailBusy(true);
     setDetailError("");
     try {
@@ -188,6 +208,24 @@ export function useExplorer() {
     [data, atlas.result],
   );
   return {
+    searchEpoch,
+    acceptAgent: (graph: Result | null, knowledge: Atlas | null, preserveLayout = false) => {
+      request.current?.abort();
+      if (graph) {
+        setQuery(graph.query ?? "");
+        last.current = { query: graph.query ?? "", page: 1, filters: graph.filters ?? { ...DEFAULT_FILTERS } };
+        setData(graph);
+        const sameRepositories = graph.repos.length === data.repos.length &&
+          graph.repos.every(repo => data.repos.some(current => current.id === repo.id));
+        if (!preserveLayout || !sameRepositories) {
+          close(); setTopic(""); setAnchor(null);
+          setRevision(v => v + 1); setPage(1); expandedPages.current.clear();
+        }
+        setFilters(graph.filters ?? { ...DEFAULT_FILTERS });
+      }
+      if (knowledge || !preserveLayout) atlas.accept(knowledge ?? undefined);
+      setError(""); setNotice(""); setBusy(false);
+    },
     data: enriched,
     atlas,
     selected: selected
@@ -236,5 +274,6 @@ export function useExplorer() {
       });
     },
     retry: () => run(last.current),
+    retryAdmission: () => run({ query, page, filters, admission: current.current }),
   };
 }

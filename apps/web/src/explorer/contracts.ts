@@ -29,6 +29,10 @@ export type Repo = {
   open_issues?: number;
   relations?: Relation[];
   understanding?: Understanding;
+  baseline_dossier_id?: string;
+  baseline_version?: string;
+  baseline_summary?: { role: Understanding["role"]; purpose: string };
+  baseline_backfill?: { status: string; reason: string; message: string };
 };
 export type Edge = {
   source: string;
@@ -49,9 +53,13 @@ export type Fact = {
     url: string;
     excerpt: string;
     kind: string;
+    path?: string;
+    commit?: string;
     snapshot_hash: string;
     start_line: number;
     end_line: number;
+    document_version_id?: string;
+    content_hash?: string;
   };
 };
 export type Understanding = {
@@ -63,6 +71,15 @@ export type Understanding = {
   snapshot_hash: string;
   fetched_at: string;
 };
+export type DossierView = {
+  status: "ready" | "legacy";
+  dossier: null | { id: string; kind: "baseline"; model: string; prompt_version: string; created_at: string;
+    understanding: Understanding; reading?: { complete: boolean; characters: number; ranges: number[][] } };
+  documents: { id: string; path: string; kind: string; url: string; commit_sha: string; completeness: string;
+    range: number[]; sections: { title: string; start_line: number; end_line: number }[] }[];
+};
+export type DocumentPage = { id: string; path: string; url: string; range: number[]; total_range: number[];
+  lines: { number: number; text: string }[] };
 export type KnowledgeRelation = {
   id: string;
   source: string;
@@ -70,6 +87,8 @@ export type KnowledgeRelation = {
   kind: "same_problem" | "complements" | "integrates" | "references";
   claim: string;
   distinction: string;
+  design_question?: string;
+  significance?: string;
   basis: "documented" | "inference";
   fact_ids: string[];
   pending_checks?: string[];
@@ -97,6 +116,7 @@ export type Atlas = {
   model: string;
   created_at: string;
   checked_at: string;
+  deep_dive?: DeepDive;
   understandings: Understanding[];
   relations: KnowledgeRelation[];
   curation_status?: "pending" | "complete" | "partial" | "failed" | "blocked";
@@ -119,6 +139,19 @@ export type Atlas = {
     elapsed_seconds: number;
   };
 };
+export type DeepDive = {
+  status: "complete" | "partial";
+  completion_basis?: "selected_findings" | "all_pairs" | null;
+  summary?: string;
+  open_questions?: string[];
+  examined_pairs?: number;
+  reused_facts?: number | null;
+  scope: string[];
+  pairs: { source: string; target: string; status: "supported" | "insufficient" | "unexamined" | "failed"; reason: string }[];
+  files_read: number;
+  model_attempts: number;
+  cached?: boolean;
+};
 export const relationKinds = {
   same_problem: "相同问题",
   complements: "潜在互补",
@@ -133,6 +166,11 @@ export const roles = {
   example: "示例 / 教程",
 };
 export type Result = {
+  candidates?: Repo[];
+  candidate_edges?: Edge[];
+  admission?: { version: number; accepted: number; total: number; retained_previous?: boolean;
+    model_calls?: number; states: { id: string; name: string; status: string; reason: string; message?: string }[] };
+  query?: string;
   filters?: SearchFilters;
   repos: Repo[];
   warnings: string[];

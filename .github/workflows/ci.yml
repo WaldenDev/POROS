@@ -23,7 +23,7 @@ jobs:
       - run: npm install --global pnpm@11.9.0
       - run: uv sync --frozen
         working-directory: apps/api
-      - run: uv run python -m unittest test_release_setup
+      - run: uv run python -m unittest discover -p 'test_*.py'
         working-directory: apps/api
       - name: Audit locked Python dependencies
         working-directory: apps/api

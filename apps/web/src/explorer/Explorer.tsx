@@ -15,14 +15,13 @@ import {
   ExternalLink,
   Bookmark,
   Orbit,
-  List,
   ArrowUpRight,
   Star,
-  ListChecks,
   Route,
   Layers,
+  RefreshCw,
 } from "lucide-react";
-import AtlasKnowledge from "./AtlasKnowledge";
+import AtlasKnowledge, { GroundedRelation } from "./AtlasKnowledge";
 import AtlasPanel from "./AtlasPanel";
 import { routeNeighborhood } from "./landscapeData";
 import { roles } from "./contracts";
@@ -30,7 +29,7 @@ import type { Repo, ExpansionMode } from "./api";
 import ExpansionPanel, { RelationDetails } from "./ExpansionPanel";
 import { useExplorer } from "./useExplorer";
 import { isStaticPreview } from "./debug/mode";
-import SearchFilterBar from "./SearchFilterBar";
+import GraphToolbar from "./GraphToolbar";
 import ProjectSelection, { ProjectCheck } from "./ProjectSelection";
 import { useProjectSelection } from "./useProjectSelection";
 import { DEFAULT_FILTERS, type SearchFilters } from "./searchFilters";
@@ -38,6 +37,11 @@ import { readPreference } from "../storage";
 import "./theme.css";
 import "./explorer.css";
 import "./workspace.css";
+import AgentChat, { type AgentChatHandle } from "./AgentChat";
+import HistoryPreview from "./HistoryPreview";
+import RepoPopover from "./RepoPopover";
+import ProjectDossier from "./ProjectDossier";
+import { useExplorerSession, type ExplorerSessionController } from "./useExplorerSession";
 const GraphScene = lazy(() => import("./GraphScene"));
 const StaticExplorer = import.meta.env.DEV || import.meta.env.MODE === "demo"
   ? lazy(() => import("./debug/StaticExplorer"))
@@ -93,32 +97,72 @@ export default function Explorer() {
 }
 function LiveExplorer() {
   const ex = useExplorer();
-  return <ExplorerView ex={ex} />;
+  const [agentBusy, setAgentBusy] = useState(false);
+  const session = useExplorerSession(ex, agentBusy);
+  if (!session.ready) return <main className="explorer session-loading" aria-label="恢复会话">
+    <h1>POROS</h1><p role="status">{session.error || "正在恢复会话…"}</p>
+    {session.error && <button onClick={() => void session.reload()}>重试连接</button>}
+  </main>;
+  return <ExplorerView key={`${session.id}:${session.generation}`} ex={{ ...ex, busy: ex.busy || agentBusy }}
+    onAgentBusy={setAgentBusy} session={session} />;
 }
-function ExplorerView({ ex, readOnly = false }: {
+function ExplorerView({ ex: explorer, readOnly = false, onAgentBusy = () => {}, session }: {
   ex: ReturnType<typeof useExplorer>;
   readOnly?: boolean;
+  onAgentBusy?: (busy: boolean) => void;
+  session?: ExplorerSessionController;
 }) {
+  const preview = Boolean(session?.preview);
+  const research = !preview && session?.initial?.exploration?.kind === "research";
+  const acquisitionLocked = readOnly || preview || research;
+  // Block view writes from the first render while reconnecting a persisted run.
+  const [running, setRunning] = useState(() => ["queued", "running"].includes(session?.initial?.latest_run?.status ?? ""));
+  const ex = { ...explorer, busy: explorer.busy || running };
+  function observeBusy(busy: boolean) { setRunning(busy); onAgentBusy(busy); }
   const inspector = useRef<HTMLElement>(null);
+  const agentChat = useRef<AgentChatHandle>(null);
+  const [preserveCamera, setPreserveCamera] = useState(false);
+  const [relationSelection, setRelationSelection] = useState<{ atlasId: string; revision: number; ids: string[] } | null>(null);
+  const relationAtlas = ex.atlas.result;
+  const focusedRelations = relationSelection?.atlasId === relationAtlas?.id && relationSelection?.revision === ex.revision
+    ? relationAtlas?.relations.filter(relation => relationSelection.ids.includes(relation.id)) ?? [] : [];
+  const validRelations = !!relationSelection && focusedRelations.length === relationSelection.ids.length;
+  useEffect(() => {
+    if (relationSelection && !validRelations) setRelationSelection(null);
+  }, [relationSelection, validRelations]);
+  function showRelations(ids: string[]) {
+    if (!relationAtlas || !ids.length || ids.some(id => !relationAtlas.relations.some(relation => relation.id === id))) return;
+    setRelationSelection({ atlasId: relationAtlas.id, revision: ex.revision, ids: [...new Set(ids)] });
+  }
+  const relationRepoName = (id: string) => relationAtlas?.understandings.find(item => item.repo_id === id)?.name
+    ?? ex.data.repos.find(repo => repo.id === id)?.name ?? id;
   const searchForm = useRef<HTMLFormElement>(null);
   const [draftFilters, setDraftFilters] = useState<SearchFilters>({
     ...DEFAULT_FILTERS,
   });
   const [expansionMode, setExpansionMode] =
     useState<ExpansionMode>("alternatives");
-  const [showTopics, setShowTopics] = useState(false);
-  const [routeId, setRouteId] = useState("");
-  const [panel, setPanel] = useState<"projects" | "routes">("projects");
+  const [showTopics, setShowTopics] = useState(session?.ui.showTopics ?? false);
+  const [showLinks, setShowLinks] = useState(session?.ui.showLinks ?? true);
+  const [routeId, setRouteId] = useState(session?.ui.routeId ?? "");
+  const [panel, setPanel] = useState<"projects" | "routes">(session?.ui.panel ?? "projects");
   const [draft, setDraft] = useState(ex.query),
-    [view, setView] = useState<"graph" | "list">("graph");
+    [view, setView] = useState<"graph" | "list">(session?.ui.viewMode ?? "graph");
   const [saved, setSaved] = useState<Repo[]>(() => readSaved(readOnly)),
     [storageError, setStorageError] = useState("");
   const selection = useProjectSelection(
     ex.data.repos,
     ex.query,
     ex.atlas.result?.id ?? null,
-    readOnly ? "poros-debug-selection-v1" : undefined,
+    readOnly ? "poros-debug-selection-v1" : session?.id ? `poros-selection-${session.id}-${session.preview?.state_id ?? session.initial?.exploration?.branch_id ?? "main"}` : undefined,
+    session?.ui.selected_ids,
+    ex.busy || ex.atlas.busy || Boolean(session?.managing) || research,
   );
+  const initialTopic = useRef(session?.ui.topic ?? "");
+  useEffect(() => { if (initialTopic.current) ex.filterTopic(initialTopic.current); }, []);
+  const selectedIds = [...selection.ids].join(",");
+  useEffect(() => { session?.updateUI({ viewMode: view, showTopics, showLinks, panel, routeId, topic: ex.topic,
+    selected_ids: [...selection.ids] }); }, [view, showTopics, showLinks, panel, routeId, ex.topic, selectedIds]);
   useEffect(() => {
     try {
       localStorage.setItem(readOnly ? "poros-debug-explore-basket" : "poros-explore-basket", JSON.stringify(saved));
@@ -135,12 +179,14 @@ function ExplorerView({ ex, readOnly = false }: {
       : ex.data.repos;
   const selected = ex.selected;
   function search(text: string) {
-    if (readOnly) return;
+    if (acquisitionLocked || ex.busy) return;
     if (!searchForm.current?.reportValidity()) return;
     setDraft(text);
     void ex.search(text, 1, draftFilters);
   }
-  useEffect(() => setRouteId(""), [ex.revision]);
+  const previousRevision = useRef(ex.revision);
+  useEffect(() => { if (previousRevision.current !== ex.revision) setRouteId(""); previousRevision.current = ex.revision; }, [ex.revision]);
+  useEffect(() => setDraft(ex.query), [ex.query]);
   function chooseRoute(id: string) {
     ex.filterTopic("");
     setRouteId(id);
@@ -155,7 +201,7 @@ function ExplorerView({ ex, readOnly = false }: {
   }
   function inspect(repo: Repo) {
     setPanel("projects");
-    void ex.inspect(repo);
+    void ex.inspect(repo, preview);
   }
   useEffect(() => {
     inspector.current?.scrollTo({ top: 0 });
@@ -189,13 +235,13 @@ function ExplorerView({ ex, readOnly = false }: {
             <Search size={19} />
             <input
               aria-label="启发词"
-              disabled={readOnly}
+              disabled={acquisitionLocked}
               maxLength={120}
               placeholder="local agent / creative coding"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
             />
-            <button title="搜索" aria-label="搜索" disabled={readOnly}>
+            <button title="搜索" aria-label="搜索" disabled={acquisitionLocked}>
               <ArrowUpRight size={21} />
             </button>
             <button
@@ -203,7 +249,7 @@ function ExplorerView({ ex, readOnly = false }: {
               aria-label="随便看看"
               title="随便看看"
               type="button"
-              disabled={readOnly}
+              disabled={acquisitionLocked}
               onClick={() => {
                 search("");
               }}
@@ -216,56 +262,6 @@ function ExplorerView({ ex, readOnly = false }: {
       </header>
       <main>
         <h1 className="explorer-sr-only">开源探索</h1>
-        <div className="explorer-controls">
-          <SearchFilterBar
-            value={draftFilters}
-            onChange={setDraftFilters}
-            busy={ex.busy}
-            disabled={readOnly}
-          />
-          <div className="explore-toolbar">
-            <div className="view-switch" aria-label="展示方式">
-              <button
-                title="图谱"
-                aria-pressed={view === "graph"}
-                onClick={() => setView("graph")}
-              >
-                <Orbit size={16} />
-                图谱
-              </button>
-              <button
-                title="列表"
-                aria-pressed={view === "list"}
-                onClick={() => setView("list")}
-              >
-                <List size={16} />
-                列表
-              </button>
-            </div>
-            <div role="status" aria-live="polite">
-              {readOnly && <span title="2026-11 历史快照，搜索与分析已锁定">{import.meta.env.MODE === "demo" ? "示例图谱" : "静态调试"} · </span>}
-              {ex.busy ? "正在检索 GitHub…" : `${visible.length} 个项目`}
-              {ex.notice && <span> · {ex.notice}</span>}
-            </div>
-            <button
-              className="selection-toggle"
-              title={selection.selecting ? "结束多选" : "选择多个项目"}
-              aria-pressed={selection.selecting}
-              onClick={() => selection.setSelecting(!selection.selecting)}
-            >
-              <ListChecks size={17} />
-              多选
-            </button>
-            <button
-              title="换一批"
-              aria-label="换一批"
-              disabled={readOnly || ex.busy || !ex.data.repos.length || ex.page >= 5}
-              onClick={() => void ex.search(ex.query, ex.page + 1)}
-            >
-              <Shuffle size={17} />
-            </button>
-          </div>
-        </div>
         {ex.error && (
           <div className="notice" role="alert">
             {ex.error}
@@ -275,32 +271,16 @@ function ExplorerView({ ex, readOnly = false }: {
         {!!ex.data.warnings.length && (
           <div className="notice">{ex.data.warnings.join(" · ")}</div>
         )}
-        <div className="topic-band">
-          <nav className="topic-nav" aria-label="主题筛选">
-            <button aria-pressed={!ex.topic} onClick={() => chooseTopic("")}>
-              全部
+        {ex.data.admission && ex.data.admission.total > ex.data.admission.accepted && (
+          <details className="notice" aria-label="待整理候选">
+            <summary>待整理候选 · {ex.data.admission.total - ex.data.admission.accepted}</summary>
+            {ex.data.admission.states.filter(item => item.status !== "ready").map(item =>
+              <p key={item.id}>{item.name} · {item.message || (item.status === "reading" ? "正在分析 README" : "等待分析")}</p>)}
+            <button disabled={acquisitionLocked || ex.busy || ex.atlas.busy} onClick={() => void ex.retryAdmission()}>
+              <RefreshCw size={14} />继续整理候选
             </button>
-            {topics.map((t) => (
-              <button
-                aria-pressed={ex.topic === t}
-                key={t}
-                onClick={() => chooseTopic(t)}
-              >
-                {t}
-              </button>
-            ))}
-          </nav>
-          {ex.atlas.result && (
-            <label className="topic-visibility">
-              <input
-                type="checkbox"
-                checked={showTopics}
-                onChange={(event) => setShowTopics(event.target.checked)}
-              />
-              标签连线
-            </label>
-          )}
-        </div>
+          </details>
+        )}
         <div className="atlas-layout">
           <div className="atlas-stage">
             <section className="atlas-viewport" aria-busy={ex.busy}>
@@ -313,7 +293,7 @@ function ExplorerView({ ex, readOnly = false }: {
                       ? "暂时没有符合条件的项目。"
                       : "开源世界，等待展开。"}
                   </h2>
-                  <button onClick={() => search(draft)} disabled={readOnly || ex.busy}>
+                  <button onClick={() => search(draft)} disabled={acquisitionLocked || ex.busy}>
                     {ex.busy
                       ? "正在连接 GitHub…"
                       : ex.revision
@@ -341,13 +321,13 @@ function ExplorerView({ ex, readOnly = false }: {
                       onTopic={chooseTopic}
                       onClose={ex.close}
                       selectionMode={selection.selecting}
+                      selectionLocked={selection.locked}
                       pickedIds={selection.ids}
                       onToggleProject={selection.toggle}
-                      showTopics={
-                        ex.atlas.busy ||
-                        !ex.atlas.result?.understandings.length ||
-                        showTopics
-                      }
+                      showTopics={showTopics}
+                      showLinks={showLinks}
+                      preserveCamera={preserveCamera}
+                      onRelations={showRelations}
                     />
                   </Suspense>
                 </GraphBoundary>
@@ -359,7 +339,8 @@ function ExplorerView({ ex, readOnly = false }: {
                         <ProjectCheck
                           repo={r}
                           checked={selection.ids.has(r.id)}
-                          disabled={selection.full && !selection.ids.has(r.id)}
+                          disabled={selection.locked || (selection.full && !selection.ids.has(r.id))}
+                          locked={selection.locked}
                           onToggle={() => selection.toggle(r)}
                         />
                       )}
@@ -388,7 +369,7 @@ function ExplorerView({ ex, readOnly = false }: {
                       <footer>
                         <button
                           onClick={() => void ex.expand(r)}
-                          disabled={readOnly || ex.busy || ex.atlas.busy}
+                          disabled={acquisitionLocked || ex.busy || ex.atlas.busy}
                         >
                           <Plus size={16} />
                           展开
@@ -413,13 +394,23 @@ function ExplorerView({ ex, readOnly = false }: {
                 </div>
               )}
             </section>
+          </div>
+          <div className="atlas-tools">
+            <GraphToolbar view={view} onView={setView} count={visible.length} busy={ex.busy} readOnly={readOnly || preview} filterLocked={research}
+              notice={ex.notice} filters={draftFilters} appliedFilters={ex.filters} onFilters={setDraftFilters}
+              topics={topics} topic={ex.topic} onTopic={chooseTopic} route={neighborhood?.route.title ?? ""} onClearRoute={() => chooseRoute("")}
+              showTopics={showTopics} showLinks={showLinks} onTopics={setShowTopics} onLinks={setShowLinks}
+              selecting={selection.selecting} selectionLocked={research} onSelecting={() => selection.setSelecting(!selection.selecting)} />
             <ProjectSelection
               projects={selection.projects}
               active={selection.selecting}
               error={selection.error}
               visibleIds={new Set(visible.map((repo) => repo.id))}
               onRemove={selection.remove}
+              locked={selection.locked}
               onClear={selection.clear}
+              onDeepDive={!readOnly && !preview && session ? () => agentChat.current?.deepDive() : undefined}
+              deepDiveDisabled={ex.busy || ex.atlas.busy || session?.managing || Boolean(session?.error)}
               onInspect={(repo) =>
                 inspect(
                   ex.data.repos.find((item) => item.id === repo.id) ?? repo,
@@ -427,6 +418,16 @@ function ExplorerView({ ex, readOnly = false }: {
               }
             />
           </div>
+          <aside className="agent-sidebar">
+            {preview && session ? <HistoryPreview session={session} names={selection.projects.map(r => r.repo.name)} /> : !readOnly && session ? <AgentChat ref={agentChat} ex={ex} onBusy={observeBusy}
+              onRunStart={setPreserveCamera}
+              onDeepDiveResult={() => { setShowTopics(true); setShowLinks(true); }}
+              onRelations={showRelations}
+              selectedNames={selection.projects.map(r => r.repo.name)} session={session}
+              onRemoveSelected={name => { const project = selection.projects.find(item => item.repo.name === name); if (project) selection.remove(project.repo.id); }}
+              onRestoreScope={selection.restoreScope} />
+              : <div className="agent-chat"><header>探索对话</header><p className="agent-welcome">历史快照 · 对话未启用</p></div>}
+          </aside>
           <aside className="inspector" ref={inspector}>
             <div
               className="inspector-tabs"
@@ -475,7 +476,7 @@ function ExplorerView({ ex, readOnly = false }: {
             </div>
             {panel === "routes" ? (
               <AtlasPanel
-                readOnly={readOnly}
+                readOnly={acquisitionLocked}
                 atlas={ex.atlas}
                 available={!!ex.data.analysis_available}
                 busy={ex.busy}
@@ -485,8 +486,8 @@ function ExplorerView({ ex, readOnly = false }: {
                 onRoute={chooseRoute}
                 onSelect={inspectId}
               />
-            ) : selected ? (
-              <>
+            ) : (<>
+              {selected && <RepoPopover name={selected.name} onClose={ex.close}>
                 <div className="panel-heading">
                   <span>REPOSITORY</span>
                   <button
@@ -539,16 +540,20 @@ function ExplorerView({ ex, readOnly = false }: {
                   ))}
                 </div>
                 <RelationDetails repo={selected} />
-                <AtlasKnowledge
+                <ProjectDossier key={`${selected.id}:${selected.baseline_dossier_id ?? "legacy"}`} repo={selected} />
+                {selected.baseline_dossier_id ? selected.understanding && <details className="dossier-focused">
+                  <summary>此前的专题分析与关系</summary>
+                  <AtlasKnowledge repo={selected} atlas={ex.atlas.result} onSelect={inspectId} />
+                </details> : <AtlasKnowledge
                   repo={selected}
                   atlas={ex.atlas.result}
                   onSelect={inspectId}
-                />
+                />}
                 <ExpansionPanel
                   mode={expansionMode}
                   onMode={setExpansionMode}
                   busy={ex.busy}
-                  disabled={readOnly || ex.atlas.busy}
+                  disabled={acquisitionLocked || ex.atlas.busy}
                   onExpand={() => void ex.expand(selected, expansionMode)}
                   onRetry={() => void ex.retry()}
                   error={matchingExpansion ? ex.error : ""}
@@ -566,7 +571,8 @@ function ExplorerView({ ex, readOnly = false }: {
                   <ProjectCheck
                     repo={selected}
                     checked={selection.ids.has(selected.id)}
-                    disabled={selection.full && !selection.ids.has(selected.id)}
+                    disabled={selection.locked || (selection.full && !selection.ids.has(selected.id))}
+                    locked={selection.locked}
                     onToggle={() => selection.toggle(selected)}
                   />
                   <button
@@ -587,19 +593,8 @@ function ExplorerView({ ex, readOnly = false }: {
                   在 GitHub 打开
                   <ExternalLink size={15} />
                 </a>
-              </>
-            ) : (
+              </RepoPopover>}
               <>
-                <div className="panel-heading">
-                  <span>
-                    {neighborhood
-                      ? "IN THIS ROUTE"
-                      : ex.topic
-                        ? "TOPIC / " + ex.topic
-                        : "IN THIS EXPLORATION"}
-                  </span>
-                </div>
-                <h2>{neighborhood?.route.title || ex.topic || "探索索引"}</h2>
                 <div className="repo-index">
                   {visible.map((r) => (
                     <div
@@ -611,7 +606,8 @@ function ExplorerView({ ex, readOnly = false }: {
                         <ProjectCheck
                           repo={r}
                           checked={selection.ids.has(r.id)}
-                          disabled={selection.full && !selection.ids.has(r.id)}
+                          disabled={selection.locked || (selection.full && !selection.ids.has(r.id))}
+                          locked={selection.locked}
                           onToggle={() => selection.toggle(r)}
                         />
                       )}
@@ -620,7 +616,7 @@ function ExplorerView({ ex, readOnly = false }: {
                         <span>
                           {r.name}
                           <small>★ {r.stars.toLocaleString()}</small>
-                          {r.understanding && (
+                          {r.baseline_summary ? <small>{roles[r.baseline_summary.role]} · {r.baseline_summary.purpose}</small> : r.understanding && (
                             <small>
                               {roles[r.understanding.role]} ·{" "}
                               {
@@ -640,7 +636,7 @@ function ExplorerView({ ex, readOnly = false }: {
                   <p className="muted">GitHub · Topics · 开源生态</p>
                 )}
               </>
-            )}
+            </>)}
             <p className="provenance">
               {readOnly && "历史快照 · 非实时数据。"}
               {ex.atlas.result
@@ -649,6 +645,15 @@ function ExplorerView({ ex, readOnly = false }: {
             </p>
           </aside>
         </div>
+        {validRelations && relationAtlas && <RepoPopover name="" ariaLabel="关系详情" onClose={() => setRelationSelection(null)}>
+          <div className="panel-heading"><span>关系依据</span>
+            <button type="button" title="关闭关系详情" aria-label="关闭关系详情" onClick={() => setRelationSelection(null)}><X size={18} /></button>
+          </div>
+          {focusedRelations.map(relation => <GroundedRelation key={relation.id} relation={relation}
+            facts={relationAtlas.understandings.flatMap(item => item.facts)} repoName={relationRepoName} expandedEvidence>
+            <h2>{relationRepoName(relation.source)} {(["same_problem", "complements"].includes(relation.kind) ? "↔" : "→")} {relationRepoName(relation.target)}</h2>
+          </GroundedRelation>)}
+        </RepoPopover>}
         <section className="basket">
           <div className="panel-heading">
             <span>探索篮 / {saved.length}</span>

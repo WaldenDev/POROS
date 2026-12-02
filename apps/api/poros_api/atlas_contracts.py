@@ -45,8 +45,7 @@ class RelationDraft(StrictModel):
     kind: Literal["same_problem", "complements", "integrates", "references"]
     claim: str = Field(min_length=8, max_length=280)
     distinction: str = Field(min_length=8, max_length=280)
-    fact_ids: list[str] = Field(min_length=2, max_length=6)
-
+    fact_ids: list[str] = Field(min_length=2, max_length=48)
 
 class MapDraft(StrictModel):
     relations: list[RelationDraft] = Field(max_length=24)
@@ -73,3 +72,19 @@ def parse_records(value, field, envelope, record):
                 for error in exc.errors()
             )
     return accepted, errors
+
+
+def parse_understandings(value):
+    """Bound auxiliary questions without relaxing factual or citation validation."""
+    rows = ExtractionEnvelope.model_validate(value).repositories
+    normalized, repairs = [], []
+    for index, row in enumerate(rows):
+        if isinstance(row, dict):
+            questions = row.get("unknowns")
+            if isinstance(questions, list) and len(questions) > 3 and all(isinstance(q, str) for q in questions):
+                repairs.append({"location": ["repositories", index, "unknowns"],
+                                "original_count": len(questions), "retained_count": 3})
+                row = {**row, "unknowns": questions[:3]}
+        normalized.append(row)
+    records, errors = parse_records({"repositories": normalized}, "repositories", ExtractionEnvelope, UnderstandingDraft)
+    return records, errors, repairs

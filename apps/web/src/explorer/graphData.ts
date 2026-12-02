@@ -38,7 +38,7 @@ export function relationshipLabel(link: GraphLink, nodes: GraphNode[]): string {
     ...new Set(
       link.relations.map((edge) =>
         edge.knowledge
-          ? `${relationKinds[edge.knowledge.kind]} · ${edge.knowledge.claim}`
+          ? `${edge.knowledge.design_question || relationKinds[edge.knowledge.kind]} · ${edge.knowledge.claim}`
           : edge.mode
             ? expansionModes[edge.mode]
             : "关联线索",

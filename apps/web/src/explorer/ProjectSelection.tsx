@@ -4,7 +4,7 @@ import {
   FolderOpen,
   Trash2,
   X,
-  MessageSquare,
+  ScanSearch,
 } from "lucide-react";
 import {
   createSelectionContext,
@@ -19,17 +19,19 @@ export function ProjectCheck({
   repo,
   checked,
   disabled,
+  locked = false,
   onToggle,
 }: {
   repo: Repo;
   checked: boolean;
   disabled: boolean;
+  locked?: boolean;
   onToggle: () => void;
 }) {
   return (
     <label
       className="project-check"
-      title={disabled ? `最多选择 ${MAX_SELECTION} 个项目` : checked ? "移出选集" : "加入选集"}
+      title={locked ? "任务结束或停止后可修改选集" : disabled ? `最多选择 ${MAX_SELECTION} 个项目` : checked ? "移出选集" : "加入选集"}
     >
       <input
         type="checkbox"
@@ -51,6 +53,9 @@ export default function ProjectSelection({
   onRemove,
   onClear,
   onInspect,
+  onDeepDive,
+  deepDiveDisabled = false,
+  locked = false,
 }: {
   projects: SelectedProject[];
   visibleIds: Set<string>;
@@ -59,6 +64,9 @@ export default function ProjectSelection({
   onRemove: (id: string) => void;
   onClear: () => void;
   onInspect: (repo: Repo) => void;
+  onDeepDive?: () => void;
+  deepDiveDisabled?: boolean;
+  locked?: boolean;
 }) {
   const [snapshot, setSnapshot] = useState<SelectionContext | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -81,6 +89,7 @@ export default function ProjectSelection({
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  if (!active && !projects.length && !error) return null;
   return (
     <section
       className="project-selection"
@@ -89,53 +98,43 @@ export default function ProjectSelection({
     >
       <div className="selection-heading">
         <h2>
-          项目选集{" "}
+          已选{" "}
           <span>
             {projects.length} / {MAX_SELECTION}
           </span>
         </h2>
       </div>
       <div className="selection-actions">
-        <button
+        {onDeepDive && <span title={projects.length < 2 ? "至少选择 2 个项目才能深挖关系" :
+          deepDiveDisabled ? "请等待当前任务完成或会话恢复" : "深挖选中项目之间的关系"}>
+          <button type="button" aria-label="深挖" disabled={projects.length < 2 || projects.length > MAX_SELECTION || deepDiveDisabled}
+            onClick={onDeepDive}><ScanSearch size={16} />深挖</button>
+        </span>}
+        {!!projects.length && <><button
           title="查看选集"
           aria-label="查看选集"
           onClick={() => setSnapshot(createSelectionContext(projects))}
-          disabled={projects.length < 2}
         >
           <FolderOpen size={16} />
-          <span>查看选集</span>
-        </button>
-        <button
-          className="conversation-entry"
-          disabled
-          title="项目对话尚未接入"
-          aria-label="项目对话，待接入"
-        >
-          <MessageSquare size={16} />
-          <span>项目对话 <small>待接入</small></span>
         </button>
         <button
           title="清空选集"
           aria-label="清空选集"
+          disabled={locked}
           onClick={onClear}
-          disabled={!projects.length}
         >
           <Trash2 size={16} />
-        </button>
+        </button></>}
       </div>
       {error ? (
         <p className="selection-state" role="alert">{error}</p>
-      ) : (
+      ) : outside > 0 ? (
         <span className="selection-state" role="status">
-          {projects.length === MAX_SELECTION
-            ? "已选满"
-            : projects.length < 2
-              ? "至少选择 2 个项目"
-              : `${projects.length} 个项目已选入`}
-          {outside ? ` · ${outside} 个不在当前视图` : ""}
+          {outside} 个已选项目不在当前视图
         </span>
-      )}
+      ) : null}
       <div className="selection-slots">
+        {active && !projects.length && <span className="selection-empty">尚未选择项目</span>}
         {projects.map((item, index) => (
           <article key={item.repo.id} className="selection-item">
             <button
@@ -153,6 +152,7 @@ export default function ProjectSelection({
               <button
                 title={`移出选集 ${item.repo.name}`}
                 aria-label={`移出选集 ${item.repo.name}`}
+                disabled={locked}
                 onClick={() => onRemove(item.repo.id)}
               >
                 <X size={14} />
@@ -160,7 +160,6 @@ export default function ProjectSelection({
             </div>
           </article>
         ))}
-        {!projects.length && <span className="selection-placeholder">尚未选择项目</span>}
       </div>
       <dialog
         className="selection-dialog"

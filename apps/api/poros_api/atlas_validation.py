@@ -16,15 +16,17 @@ def ground_understanding(draft, snapshot):
             rejected += 1
             continue
         line = doc["start_line"] + doc["text"][:offset].count("\n")
-        end = line + excerpt.count("\n")
+        # A trailing newline terminates the last quoted line; it does not quote the next one.
+        end = line + max(0, len(excerpt.splitlines()) - 1)
         citation = {
             "document_id": doc["id"],
-            "url": doc["url"] + (f"#L{line}-L{end}" if doc["kind"] == "readme" else ""),
+            "url": doc["url"] + (f"#L{line}-L{end}" if doc["kind"] in {"readme", "code", "documentation"} else ""),
             "excerpt": excerpt,
             "kind": doc["kind"],
             "start_line": line,
             "end_line": end,
             "snapshot_hash": snapshot["hash"],
+            **{key: doc[key] for key in ("path", "commit", "document_version_id") if doc.get(key)},
         }
         key = "fact:" + digest([snapshot["hash"], fact.kind, fact.claim, excerpt])[:20]
         if not any(existing["id"] == key for existing in facts):

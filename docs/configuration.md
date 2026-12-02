@@ -31,22 +31,43 @@ Base URL 和模型名以供应商给出的值为准。URL 不要包含 `/chat/co
 
 若供应商不支持 `response_format`，在 `.env` 加 `POROS_OPENAI_JSON_MODE=false`；模型仍须能按要求输出 JSON。兼容接口不代表所有模型都已实测。
 
-GitHub token 可留空。若填写，仅需公开仓库只读访问，无需写入或管理权限。图谱数据库会自动创建在 `data/poros.db`。
+GitHub token 可留空。若填写，仅需公开仓库只读访问，无需写入或管理权限。按 README 从 `apps/api` 启动时，数据库及材料缓存位于项目根目录 `data`（不是 `apps/api/data`）。升级前停止后端并备份整个 `data` 目录，以同时保留数据库、文档和源码缓存；不要只复制运行中的 SQLite 主文件。
 
 ## 常见问题
+
+### GitHub token 快速配置
+
+1. 登录 GitHub，打开 [创建 fine-grained token](https://github.com/settings/personal-access-tokens/new)。填写名称 `POROS local` 和有效期。
+2. Repository access 选择 **Public repositories**，不增加写入、管理或私有仓库权限。
+3. 生成后复制 token，粘贴到首次配置向导的 GitHub 提示处。token 按密码保管，不要发到聊天或 Issue。
+
+已有配置、想补填或替换过期 token 时，在 `apps/api` 执行：
+
+```bash
+uv run --frozen python -m poros_api.setup --github
+uv run --frozen python -m poros_api.setup --check-github
+```
+
+更新只修改 GitHub 字段，保留模型配置；之后重启后端。检查会请求 GitHub，但不会调用模型。返回 401 表示凭据无效或过期；不想配置可以留空使用限额较低的匿名查询。权限说明参见 [GitHub 官方文档](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)。
+
+### 故障排查
 
 | 现象 | 处理 |
 | --- | --- |
 | 页面无法连接后端 | 确认后端终端仍在运行，打开 `http://127.0.0.1:8787/api/health` 检查 |
-| 搜索或分析按钮锁定 | 正常启动应打开首页，不带 `?mode=static`；不要使用开发者专用的 demo 构建 |
+| 搜索或分析按钮锁定 | 检查是否在只读历史预览或固定范围研究中：返回当前进度或项目探索。普通探索仍锁定时，检查是否带 `?mode=static` 或使用了 demo 构建 |
 | 模型未配置 | 检查 `apps/api/.env`；在 `apps/api` 运行 `uv run --frozen python -m poros_api.setup --check`，然后重启后端 |
 | 模型返回 401 / 403 | 核对 key 与模型调用权限 |
 | 模型返回 400 / 404 | 核对 Base URL、模型名与 JSON 格式支持 |
 | 429 / GitHub 请求失败 | 检查网络、额度和上游限流；匿名 GitHub 查询可配置只读 token |
 | 端口被占用 | 关闭之前启动的同项目旧服务再运行，不要同时启动多份 |
-| 部分材料整理失败 | 已完成内容会保留，稍后手动重新整理；缺失内容不代表项目能力差 |
+| 部分材料整理失败 | 查看聊天中的实际错误与材料缺口；支持继续的暂停任务可点击继续，已完成内容会保留，缺失不代表项目能力差 |
 
 配置检查不联网，只验证本地字段，不验证余额、权限或模型连通性。首次使用建议选有额度上限的独立 key；图谱分析会调用多次模型，项目没有账户级费用硬上限。
+
+普通聊天的 10 个执行步骤不等于 10 次 API 请求，检索增强和材料整理可能内部调用模型；主动深挖每轮最多 20 次模型尝试（含重试），点击继续开始下一轮额度。页面统计不换算成精确费用，以供应商账单为准。读取源码不会执行仓库代码，也不会安装其依赖。
+
+临时模型故障默认最多补试 2 次，聊天执行记录会显示进度；认证和配置错误直接报出，不盲目重试。已有图谱和材料保留。可设置 `POROS_LLM_MAX_RETRIES=0` 关闭自动重试；默认重试时间预算为 180 秒，超过预算不再安排新请求。重试可能额外计费，详见 [重试规则与边界](model-reliability.md)。
 
 ## 非默认端口
 

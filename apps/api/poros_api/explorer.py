@@ -5,7 +5,7 @@ from threading import Lock
 from time import monotonic
 from urllib.parse import quote
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from .github_client import GitHubClient, GitHubProviderError
 from .expansion_contracts import ExpansionRequest
 from .explorer_expansion import expand_repository, repo_path
@@ -22,6 +22,57 @@ class ExploreRequest(BaseModel):
     query: str = Field(default="", max_length=120)
     page: int = Field(default=1, ge=1, le=5)
     filters: SearchFilters = Field(default_factory=SearchFilters)
+    stream: bool = False
+
+
+class AdmissionRetry(BaseModel):
+    graph: dict
+    stream: bool = False
+
+    @field_validator("graph")
+    @classmethod
+    def bounded_graph(cls, value):
+        from .explorer_sessions import SessionView
+        from .atlas_sources import NAME
+        SessionView.model_validate({"graph": value})
+        candidates = value.get("candidates", [])
+        if not isinstance(candidates, list) or len(candidates) > 120:
+            raise ValueError("Too many candidates")
+        for field in ("edges", "candidate_edges"):
+            edges = value.get(field, [])
+            if not isinstance(edges, list) or len(edges) > 2400 or any(not isinstance(e, dict) or
+                    not all(isinstance(e.get(k), str) for k in ("source", "target", "kind")) for e in edges):
+                raise ValueError("Invalid candidate edges")
+        for repo in [*candidates, *value.get("repos", [])]:
+            if (not isinstance(repo, dict) or not isinstance(repo.get("id"), str)
+                    or not isinstance(repo.get("name"), str) or not NAME.fullmatch(repo["name"])):
+                raise ValueError("Invalid repository candidate")
+        admission = value.get("admission") or {}
+        if not isinstance(admission, dict):
+            raise ValueError("Invalid admission state")
+        states = admission.get("states", [])
+        if not isinstance(states, list) or len(states) > 120 or any(not isinstance(s, dict) or
+                not isinstance(s.get("id"), str) or not isinstance(s.get("reason", ""), str) for s in states):
+            raise ValueError("Invalid candidate states")
+        return value
+
+
+@router.post("/admission")
+def retry_admission(payload: AdmissionRetry):
+    from .graph_admission import GraphAdmission
+    from .admission_stream import stream_admission
+    graph = payload.graph
+    existing = {r["id"]: r for r in graph.get("repos", [])}
+    candidates = {r["id"]: existing.get(r["id"], r) for r in graph.get("candidates", [])}
+    candidates.update(existing)
+    pending = {s["id"]: s.get("reason") for s in (graph.get("admission") or {}).get("states", [])}
+    ordered = sorted(candidates.values(), key=lambda r: 2 if r.get("baseline_dossier_id") else
+                     0 if pending.get(r["id"]) in {"deferred", "reading_budget"} else 1)
+    edges = {(e["source"], e["target"], e["kind"]): e for e in [*graph.get("edges", []), *graph.get("candidate_edges", [])]}
+    proposed = {**graph, "repos": ordered, "edges": list(edges.values()), "warnings": []}
+    if payload.stream:
+        return stream_admission(lambda: proposed, previous=graph)
+    return GraphAdmission().project(proposed, previous=graph)
 
 
 def cached(path, params=None):
@@ -58,7 +109,7 @@ def explore(payload: ExploreRequest):
     recent_floor = "stars:>100" if payload.filters.min_stars is None else ""
     established_floor = "stars:>500" if payload.filters.min_stars is None else ""
     queries = (
-        [(payload.query.strip() + " archived:false", "关键词匹配")]
+        [(payload.query.strip() + ("" if "archived:false" in payload.query else " archived:false"), "关键词匹配")]
         if payload.query.strip()
         else [
             (f"created:>{date} {recent_floor} archived:false", "近期创建"),
@@ -126,7 +177,11 @@ def explore(payload: ExploreRequest):
 
 @router.post("/search")
 def search(payload: ExploreRequest):
-    return explore(payload)
+    from .graph_admission import GraphAdmission
+    from .admission_stream import stream_admission
+    if payload.stream:
+        return stream_admission(lambda: explore(payload))
+    return GraphAdmission().project(explore(payload))
 
 
 @router.get("/repos/{owner}/{name}")
@@ -145,11 +200,21 @@ def detail(owner: str, name: str):
 
 @router.post("/repos/{owner}/{name}/expand")
 def expand(owner: str, name: str, payload: ExpansionRequest = ExpansionRequest()):
+    from .graph_admission import GraphAdmission
+    from .admission_stream import stream_admission
+    if payload.stream:
+        return stream_admission(lambda: expand_candidates(owner, name, payload))
+    return GraphAdmission().project(expand_candidates(owner, name, payload))
+
+
+def expand_candidates(owner: str, name: str, payload: ExpansionRequest):
     try:
         source = cached(repo_path(owner + "/" + name))
         if source.get("private"):
             raise HTTPException(404, "关联探索仅支持公开仓库。")
-        return expand_repository(source, payload, cached, normalize)
+        result = expand_repository(source, payload, cached, normalize)
+        repos = {r["id"]: r for r in [normalize(source), *result.get("repos", [])]}
+        return {**result, "repos": list(repos.values())}
     except (GitHubProviderError, OSError, RuntimeError) as exc:
         raise HTTPException(
             502, "关联探索暂不可用，请检查 GitHub / 模型服务后重试。"

@@ -8,6 +8,7 @@ ExpansionMode = Literal["alternatives", "ecosystem", "inspiration"]
 
 
 class ExpansionRequest(BaseModel):
+    stream: bool = False
     mode: ExpansionMode = "alternatives"
     page: int = Field(default=1, ge=1, le=5)
     seen_ids: list[str] = Field(default_factory=list, max_length=120)
