@@ -24,7 +24,7 @@
 
 ## 本地运行
 
-准备 [Node.js](https://nodejs.org/en/download) 22.12+、[pnpm](https://pnpm.io/installation) 11 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。uv 会管理 Python 环境，无需手动创建虚拟环境。
+准备 [Node.js](https://nodejs.org/en/download) 22.13+、[pnpm](https://pnpm.io/installation) 11 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。uv 会管理 Python 环境，无需手动创建虚拟环境。
 
 ### 1. 下载并配置 API
 
