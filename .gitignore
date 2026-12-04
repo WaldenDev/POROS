@@ -11,11 +11,7 @@ release/
 .venv/
 __pycache__/
 *.pyc
-data/*.db
-data/*.db-*
-data/atlas-evaluation/
-data/atlas-acceptance-*/
-data/dossier-backfill-*/
+data/
 *.log
 *.sqlite
 *.sqlite3
@@ -30,5 +26,6 @@ data/backups/
 .coverage
 test-results/
 playwright-report/
+dist-smoke/
 htmlcov/
 third_party/react-bits/

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUpRight, History, X, Archive, RefreshCw, ScanSearch, MessageSquare } from "lucide-react";
+import { ArrowUpRight, ChevronDown, History, X, Archive, RefreshCw, ScanSearch, MessageSquare } from "lucide-react";
 import { fetchExplore } from "./api";
 import type { ExplorationBranch, ExplorationTree } from "./sessionTypes";
 import type { ExplorerSessionController } from "./useExplorerSession";
 import "./exploration-history.css";
 
-export default function ExplorationHistory({ session, busy }: {
-  session: ExplorerSessionController; busy: boolean; revision?: number;
+export default function ExplorationHistory({ session, busy, title }: {
+  session: ExplorerSessionController; busy: boolean; title: string;
 }) {
   const [tree, setTree] = useState<ExplorationTree | null>(null);
   const [error, setError] = useState("");
@@ -43,15 +43,19 @@ export default function ExplorationHistory({ session, busy }: {
   function record(branch: ExplorationBranch) {
     const states = tree?.states.filter(s => s.branch_id === branch.id) ?? [];
     const source = tree?.states.find(s => s.id === branch.source_state_id);
-    return <section className="exploration-record" key={branch.id} aria-label={branch.kind === "research" ? branch.title : "项目探索"}>
+    const current = branch.id === tree?.branch_id && !session.preview;
+    return <section className="exploration-record" key={branch.id} aria-current={current ? "true" : undefined}
+      aria-label={branch.kind === "research" ? branch.title : "项目探索"}>
       <div className="record-heading">
         {branch.kind === "research" ? <ScanSearch size={18} /> : <MessageSquare size={18} />}
         <div><h3>{branch.id === tree?.home_branch_id ? "项目探索" : branch.title}</h3>
+          {current && <span className="record-current">正在查看</span>}
           {branch.scope?.length ? <p>{branch.scope.join(" · ")}</p> : null}
           {source && <small>起自：{source.label}</small>}
+          {branch.origin === "recovered_research" && <small>历史重建 · 沿用原任务回答与材料，未重新运行</small>}
         </div>
         <button disabled={blocked} onClick={() => void perform(() => session.navigate("open", { branch_id: branch.id }))}>
-          <ArrowUpRight size={16} />{branch.id === tree?.branch_id && !session.preview ? "返回" : "打开"}</button>
+          <ArrowUpRight size={16} />打开</button>
       </div>
       <details className="record-versions"><summary>历史记录 · {states.length}</summary>
         <ol>{[...states].reverse().map(state => <li key={state.id}>
@@ -63,8 +67,9 @@ export default function ExplorationHistory({ session, busy }: {
     </section>;
   }
   return <>
-    <button className="exploration-records-button" title="探索记录" aria-label="探索记录" disabled={busy || session.managing}
-      onClick={() => session.setHistoryOpen(true)}><History size={16} /><span>探索记录</span></button>
+    <button className="exploration-records-button" title={title} aria-label={`探索记录：${title}`} aria-haspopup="dialog"
+      aria-expanded={session.historyOpen} disabled={busy || session.managing}
+      onClick={() => session.setHistoryOpen(true)}><History size={16} /><span>{title}</span><ChevronDown size={15} /></button>
     {createPortal(<dialog ref={modal} className="exploration-history-dialog" aria-label="探索记录"
       onCancel={() => session.setHistoryOpen(false)} onClose={() => session.setHistoryOpen(false)}>
       <header><div><History size={20} /><h2>探索记录</h2></div>

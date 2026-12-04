@@ -1,4 +1,4 @@
-"""Optional bounded code-reading agent, reusing session jobs and grounded dossiers."""
+"""Research coordinator; preserves the existing deep-dive job and delivery contracts."""
 
 from copy import deepcopy
 
@@ -6,68 +6,18 @@ from pydantic import ValidationError
 
 from .atlas_sources import digest
 from .atlas_store import AtlasStore
-from .code_reader import CodeReader, NAVIGATION_TOOLS
-from .deep_contracts import DeepAction, LIMIT, SYSTEM, VERSION
-from .deep_context import (build_context, cached_navigation, known_file_owners, prepare_context,
-                           recall_context, remember_navigation, remember_reading, serialized, window_id)
-from .deep_evidence import answer, coverage, finish_pairs, initial_state, outcome, record_facts
-from .deep_feedback import action_arguments, record_observation, validation_feedback
+from .code_reader import CodeReader
+from .deep_contracts import DeepAction, SYSTEM, VERSION, model_attempt_limit
+from .deep_context import build_context, prepare_context, serialized
+from .deep_evidence import answer, coverage, finish_pairs, initial_state, outcome
+from .deep_feedback import record_observation, validation_feedback
 from .deep_sources import DeepSources, DeepSourceError
+from .deep_tasks import task_reports
+from .deep_tools import DeepTools, tool_failure
+from .deep_workers import ResearchTeam
 from .llm import llm_model, llm_provider, request_llm_json
 from .llm_budget import AttemptBudget, ModelBudgetExceeded, attempt_context, current_budget
 from .llm_contracts import LLMProviderError
-
-
-def _read_files(action, state, revision, reader, sources, cancel, update):
-    id = action.repo_id
-    if not action.files:
-        raise DeepSourceError("files_required", details={"hint": "Specify 1-4 files under one repo_id."})
-    known = {entry["path"] for key, listing in state["directories"].items()
-             if key.startswith(id + ":") for entry in listing["entries"] if entry["type"] == "file"}
-    navigation_error = None
-    if id in state.get("code_repositories", []) and any(f.path not in known for f in action.files):
-        try:
-            reader.navigation(revision)
-        except (OSError, ValueError, KeyError) as exc:
-            navigation_error = exc
-    paths, errors = [], []
-    state["active_window_ids"] = []
-    for file in action.files:
-        if cancel.is_set():
-            break
-        try:
-            local = reader.available(revision, file.path)
-            if file.path not in known and not local:
-                owners = [owner for owner in known_file_owners(state, file.path) if owner != id]
-                if owners:
-                    raise DeepSourceError("file_repository_mismatch", details={"known_repo_ids": owners,
-                        "hint": "This path was discovered in another selected repository. Read it in a separate call with its repo_id; the server did not switch repositories."})
-                if navigation_error is not None:
-                    raise navigation_error
-                raise DeepSourceError("file_not_discovered", details={
-                    "hint": "Locate this path in the requested repository using repo_map/search_code or list its parent directory."})
-            if len(state["documents"]) >= 48:
-                raise DeepSourceError("reading_window_limit", details={
-                    "hint": "Use the already retained reading windows and finish the investigation."})
-            update(event="读取文件：" + revision["name"] + "/" + file.path)
-            doc = (reader if local else sources).read(revision, file.path, file.start_line, file.end_line)
-            doc["repo_id"] = id
-            remember_reading(state, doc)
-            paths.append({"path": file.path, "window_id": window_id(doc),
-                          "start_line": doc["start_line"], "end_line": doc["end_line"],
-                          "lines": len(doc["text"].splitlines()), "total_lines": doc["total_lines"],
-                          "next_start_line": doc.get("next_start_line"),
-                          "end_clipped_to_limit": doc.get("end_clipped_to_limit", False),
-                          "end_clipped_to_eof": doc.get("end_clipped_to_eof", False)})
-            update()
-        except (OSError, ValueError, KeyError) as exc:
-            errors.append({"repo_id": id, "repository": revision["name"], **file.model_dump(),
-                           "code": str(exc) if isinstance(exc, DeepSourceError) else type(exc).__name__,
-                           "details": exc.details if isinstance(exc, DeepSourceError) else {},
-                           "hint": "Correct only this file request; successful windows in files are retained. Do not retry the whole batch."})
-    if errors:
-        update(event=f"文件读取：成功 {len(paths)} 份，失败 {len(errors)} 份；已保留成功材料")
-    return {"tool": "read_files", "repo_id": id, "files": paths, "errors": errors}
 
 
 def run_deep_dive(payload, publish, cancel, previous=None, *, store=None, sources=None, complete=None, reader=None):
@@ -99,12 +49,14 @@ def run_deep_dive(payload, publish, cancel, previous=None, *, store=None, source
     reader.bind(state.setdefault("code_capabilities", {}))
     prepare_context(state)
     budget = current_budget() or AttemptBudget()
-    budget.limit = LIMIT
+    budget.limit = model_attempt_limit(len(repos))
+    state["model_attempt_limit"] = budget.limit
     state.setdefault("input_fact_ids", sorted(f["id"] for item in state["items"].values() for f in item["facts"]))
     cache_key = "deep-result:" + digest([VERSION, state["model"], state["question"],
         [(r["id"], r["name"], r.get("baseline_dossier_id")) for r in state["repositories"]],
         state["input_fact_ids"]])
     reused = False
+    tools = DeepTools(state, store, sources, reader, cancel)
 
     def checkpoint():
         return {"version": 1, "kind": "deep_dive", "deep": deepcopy(state), "search": None,
@@ -113,15 +65,17 @@ def run_deep_dive(payload, publish, cancel, previous=None, *, store=None, source
                 "candidate_pool": saved.get("candidate_pool") or (previous or {}).get("candidate_state")}
 
     def update(event=None, **values):
-        publish(event=event, mode="deep_dive", budget_unit="model_calls",
-                budget={"used": budget.used, "limit": LIMIT}, deep_dive=coverage(state, budget.used, reused),
-                checkpoint=checkpoint(), **values)
+        with tools.lock:
+            publish(event=event, mode="deep_dive", budget_unit="model_calls",
+                    budget={"used": budget.used, "limit": budget.limit}, deep_dive=coverage(state, budget.used, reused),
+                    checkpoint=checkpoint(), **values)
 
     def deliver(reason, failure=None):
         report = coverage(state, budget.used, reused)
         result = outcome(state, budget.used, reused)
         done = report["status"] == "complete"
         if done:
+            state["pending_research"] = []
             store.save_map(result["id"], result["scope"], result)
             store.save_checkpoint(cache_key, state)
         else:
@@ -142,13 +96,19 @@ def run_deep_dive(payload, publish, cancel, previous=None, *, store=None, source
         reused = True
         deliver("cached")
         return
+    team = ResearchTeam(state, tools, complete, update, budget, cancel)
     with attempt_context(budget):
+        if not cancel.is_set():
+            try:
+                team.resume()
+            except DeepSourceError as exc:
+                state["history"].append({"tool": "delegate", "error": str(exc), "details": exc.details})
         for _ in range(30):
             if cancel.is_set():
                 deliver("user_cancelled")
                 return
             try:
-                text = serialized(build_context(state, max(0, LIMIT - budget.used)))
+                text = serialized(build_context(state, max(0, budget.limit - budget.used), research_reports=task_reports(state)))
             except DeepSourceError:
                 state["warnings"].append("材料上下文达到本轮上限，未宣称完成未分析部分。")
                 deliver("context_limit")
@@ -176,58 +136,10 @@ def run_deep_dive(payload, publish, cancel, previous=None, *, store=None, source
                 state["focus"] = action.focus.strip()
                 update(event="正在探究：" + state["focus"])
             try:
-                if action.tool in NAVIGATION_TOOLS | {"list_files", "read_files"}:
-                    if action.repo_id not in repos:
-                        raise ValueError("Only selected repositories can be read")
-                    id = action.repo_id
-                    if id not in state["revisions"]:
-                        state["revisions"][id] = sources.pin(repos[id])
-                        update(event="已固定代码版本：" + repos[id]["name"])
-                    revision = state["revisions"][id]
-                    if action.tool in NAVIGATION_TOOLS:
-                        if action.tool == "read_symbol" and len(state["documents"]) >= 48:
-                            raise ValueError("Reading window limit reached; use existing evidence")
-                        label = {"repo_map": "整理源码地图", "search_code": "检索实现",
-                                 "read_symbol": "读取函数实现", "follow_symbol": "追踪相关定义与调用线索"}[action.tool]
-                        update(event=label + "：" + repos[id]["name"])
-                        result = cached_navigation(state, action, revision)
-                        navigation_reused = result is not None
-                        if navigation_reused:
-                            documents = []
-                        else:
-                            result, documents = reader.execute(action, revision)
-                        if id not in state.setdefault("code_repositories", []):
-                            state["code_repositories"].append(id)
-                        result["request"] = action_arguments(action)
-                        reference = remember_navigation(state, result)
-                        if documents:
-                            state["active_window_ids"] = []
-                        for doc in documents:
-                            doc["repo_id"] = id
-                            remember_reading(state, doc)
-                        observed = {"tool": action.tool, "repo_id": id, "query": action.query,
-                                    "symbol_id": action.symbol_id, "offset": action.offset,
-                                    "files_read": len(documents), "commit": revision["commit"],
-                                    "coverage": result["result"].get("coverage"),
-                                    "capabilities": result["capabilities"],
-                                    "snapshot_reused": result["snapshot_reused"], "navigation_reused": navigation_reused,
-                                    "reference": reference}
-                    elif action.tool == "list_files":
-                        update(event="查看目录：" + repos[id]["name"] + "/" + action.directory)
-                        listing = sources.directory(revision, action.directory)
-                        state["directories"][id + ":" + action.directory] = listing
-                        observed = {"tool": action.tool, "repo_id": id, "directory": action.directory,
-                                    "entries": len(listing["entries"]), "truncated": listing.get("truncated", False)}
-                    else:
-                        observed = _read_files(action, state, revision, reader, sources, cancel, update)
-                elif action.tool == "recall_context":
-                    observed = {"tool": action.tool, **recall_context(state, action)}
-                    update(event="已找回本次调查的材料，不重新请求仓库")
-                elif action.tool == "record_facts":
-                    if sum(len(i["facts"]) for i in state["items"].values()) >= 512:
-                        raise ValueError("Fact limit reached; finish with existing evidence")
-                    observed = {"tool": action.tool, **record_facts(state, action.facts, store)}
-                    update(event=f"事实校验：通过 {observed['accepted']} 条，未通过 {len(observed['rejected'])} 条")
+                if action.tool == "delegate":
+                    observed = team.delegate(action.tasks)
+                elif action.tool != "finish":
+                    observed = tools.execute(action, state, update)
                 else:
                     errors = finish_pairs(state, action.relations, action.pairs)
                     record_observation(state, action, {"tool": "finish", "errors": errors})
@@ -247,13 +159,6 @@ def run_deep_dive(payload, publish, cancel, previous=None, *, store=None, source
                     update(event="已有定位结果可复用，已提示代理阅读实现或调整调查方向")
                 update()
             except (OSError, ValueError, KeyError) as exc:
-                # Record a bounded tool failure, never a provider response body or credential.
-                record_observation(state, action, {"tool": action.tool, "repo_id": action.repo_id,
-                                         "error": str(exc) if isinstance(exc, DeepSourceError) else type(exc).__name__,
-                                         "details": exc.details if isinstance(exc, DeepSourceError) else {},
-                                         "files": [f.model_dump() for f in action.files],
-                                         "hint": ("源码快照或定位暂不可用；改用 list_files/read_files 定向阅读，或使用已有材料。不要反复下载同一仓库。"
-                                                  if action.tool in NAVIGATION_TOOLS else
-                                                  "检查目录路径、文件类型、读取行范围和访问限制；可使用已有材料交付")})
+                record_observation(state, action, tool_failure(action, exc))
                 update(event="该材料暂不可读，已保留此前成果")
         deliver("tool_limit")

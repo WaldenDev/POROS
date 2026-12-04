@@ -10,7 +10,7 @@ type Navigation = { versions: Version[]; current_version_id: number | null; tota
 export default function GraphHistory({ session, busy, revision }: {
   session: ExplorerSessionController; busy: boolean; revision: number;
 }) {
-  return session.initial?.exploration ? <ExplorationHistory session={session} busy={busy} revision={revision} />
+  return session.initial?.exploration ? <ExplorationHistory session={session} busy={busy} title={session.initial.title || "新探索"} />
     : <LegacyGraphHistory session={session} busy={busy} revision={revision} />;
 }
 

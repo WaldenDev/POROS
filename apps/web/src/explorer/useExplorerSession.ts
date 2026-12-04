@@ -87,6 +87,7 @@ export function useExplorerSession(ex: ReturnType<typeof useExplorer>, agentBusy
   const load = useCallback(async (target?: string, fresh = false, discard = false) => {
     if (loading.current) return;
     loading.current = true;
+    setManaging(true);
     try {
       if (id.current && !discard) await flush();
       if (timer.current) clearTimeout(timer.current);
@@ -97,7 +98,7 @@ export function useExplorerSession(ex: ReturnType<typeof useExplorer>, agentBusy
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "会话读取失败");
       setReady(Boolean(id.current));
-    } finally { loading.current = false; }
+    } finally { loading.current = false; setManaging(false); }
   }, [adopt, flush, refreshList]);
 
   const manage = async (action: "rename" | "delete", title?: string) => {

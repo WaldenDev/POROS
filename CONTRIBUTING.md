@@ -4,15 +4,15 @@
 
 ## 本地检查
 
-正常使用按 README 的本地运行步骤操作。开发时如需历史数据，在开发服务打开 `/?mode=static`，不会发起业务 API 请求。独立演示构建使用 `pnpm build:demo`、`pnpm preview:demo`，这是开发预览用途，不是正常部署入口。普通构建使用 `pnpm build:explorer`，仍需运行后端。
+正常使用按 README 的本地运行步骤操作。公开版只有真实后端与 Explorer 入口，不包含开发快照、静态 demo 或旧工作台。
 
-后端：在 `apps/api` 运行 `uv sync --frozen`，然后 `uv run python -m unittest discover -p 'test_*.py'`。
+后端：在 `apps/api` 运行 `uv sync --frozen`，然后 `uv run python -m unittest discover -s tests -p 'test_*.py'`。核心检查覆盖配置、模型传输重试与数据库完整性。
 
-前端：在 `apps/web` 运行 `pnpm install --frozen-lockfile`、`pnpm exec tsx --test tests/static-preview.test.ts`、`pnpm build:explorer` 和 `pnpm build:demo`。
+前端：在 `apps/web` 运行 `pnpm install --frozen-lockfile`、`pnpm build`。
 
-浏览器检查：完成上述两种构建、安装 Chrome 后运行 `pnpm exec playwright test --config playwright.release.config.ts --workers 2`。测试使用历史数据和固定接口响应，不需要密钥。涉及图谱交互的修改请附桌面和窄屏截图。
+浏览器检查：在 `apps/web` 运行 `pnpm exec playwright install chromium`，再运行 `pnpm test:e2e`。测试独立构建页面并连接真实 Python 后端与临时数据库，验证桌面 / 窄屏启动、会话保存、刷新、重命名和缺模型提示。不拦截接口，不需要密钥，不访问 GitHub 或调用模型。
 
-聊天、研究与历史回归：`pnpm exec playwright test --config playwright.deep-dive.config.ts`。此配置启动独立端口的前端，接口使用固定响应，不调用真实模型。
+测试占用本机 `5178` / `8879`，端口被占用时会失败，不复用你的服务或数据库。CI 使用相同检查并审计锁定依赖；完整开发实验和历史运行材料不随公开源码分发。
 
 ## 提交边界
 

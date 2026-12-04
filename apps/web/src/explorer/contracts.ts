@@ -150,6 +150,7 @@ export type DeepDive = {
   pairs: { source: string; target: string; status: "supported" | "insufficient" | "unexamined" | "failed"; reason: string }[];
   files_read: number;
   model_attempts: number;
+  model_attempt_limit?: number;
   cached?: boolean;
 };
 export const relationKinds = {

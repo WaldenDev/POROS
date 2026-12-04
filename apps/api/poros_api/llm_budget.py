@@ -2,7 +2,8 @@
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from threading import RLock
 
 _current = ContextVar("model_attempt_budget", default=None)
 
@@ -16,13 +17,18 @@ class AttemptBudget:
     limit: int | None = None
     used: int = 0
     notify: object = None
+    parent: "AttemptBudget | None" = None
+    _lock: object = field(default_factory=RLock, repr=False, compare=False)
 
     def reserve(self):
-        if self.limit is not None and self.used >= self.limit:
-            raise ModelBudgetExceeded("Model attempt limit reached")
-        self.used += 1
-        if self.limit is not None and self.notify:
-            self.notify(self.used, self.limit)
+        with self._lock:
+            if self.limit is not None and self.used >= self.limit:
+                raise ModelBudgetExceeded("Model attempt limit reached")
+            if self.parent is not None:
+                self.parent.reserve()
+            self.used += 1
+            if self.limit is not None and self.notify:
+                self.notify(self.used, self.limit)
 
 
 def current_budget():

@@ -1,14 +1,30 @@
 """Provider-neutral JSON completion boundary for business modules."""
 from __future__ import annotations
 
-from importlib import import_module
-from importlib.util import find_spec
+from dataclasses import dataclass
+from typing import Callable
 
 from .config import env_value, get_settings
 from .gemini_provider import request_gemini_json
 from .llm_contracts import LLMProviderError
 from .llm_resilience import complete_with_retry
 from .openai_provider import configuration, request_openai_json
+
+
+@dataclass(frozen=True)
+class Provider:
+    model: Callable[[], str]
+    available: Callable[[], bool]
+    complete: Callable[[str, str], dict]
+
+
+_extensions: dict[str, Provider] = {}
+
+
+def register_provider(name: str, provider: Provider) -> None:
+    if name in {"gemini", "openai"} or name in _extensions:
+        raise ValueError("Provider already registered")
+    _extensions[name] = provider
 
 
 def llm_provider() -> str:
@@ -20,7 +36,9 @@ def llm_model() -> str:
     provider = llm_provider()
     if provider == "openai":
         return env_value("POROS_OPENAI_MODEL", "")
-    return env_value("POROS_CODEX_MODEL", "gpt-6-astra") if provider == "codex" else get_settings().gemini_model
+    if provider in _extensions:
+        return _extensions[provider].model()
+    return get_settings().gemini_model if provider == "gemini" else ""
 
 
 def llm_available() -> bool:
@@ -30,8 +48,8 @@ def llm_available() -> bool:
             return True
         except (LLMProviderError, ValueError):
             return False
-    if llm_provider() == "codex":
-        return bool(env_value("POROS_CODEX_BRIDGE_TOKEN")) and find_spec(".codex_provider", __package__) is not None
+    if llm_provider() in _extensions:
+        return _extensions[llm_provider()].available()
     return llm_provider() == "gemini" and bool(get_settings().gemini_key)
 
 
@@ -45,11 +63,6 @@ def _request_once(provider: str, system: str, prompt: str) -> dict:
         return request_gemini_json(system, prompt)
     if provider == "openai":
         return request_openai_json(system, prompt)
-    if provider != "codex":
-        raise LLMProviderError("Unsupported LLM provider")
-    # The private adapter is optional; the public build has no bridge dependency.
-    try:
-        adapter = import_module(".codex_provider", __package__)
-    except ModuleNotFoundError:
-        raise LLMProviderError("This distribution supports gemini or openai providers; update apps/api/.env.") from None
-    return adapter.request_codex_json(system, prompt)
+    if provider in _extensions:
+        return _extensions[provider].complete(system, prompt)
+    raise LLMProviderError("Unsupported LLM provider; configure gemini or openai in apps/api/.env.")

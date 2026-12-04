@@ -20,7 +20,7 @@ export default function DeepDiveCoverage({ result, atlas, repos, onRelations }: 
     {selective && result.summary && <p>{result.summary}</p>}
     <p>{Object.entries(labels).map(([status, label]) =>
       `${label} ${result.pairs.filter(pair => pair.status === status).length}`).join(" · ")}</p>
-    <p>{result.reused_facts != null ? `复用事实 ${result.reused_facts} · 补读文件` : "已读文件"} {result.files_read} · 模型请求 {result.model_attempts}/20</p>
+    <p>{result.reused_facts != null ? `复用事实 ${result.reused_facts} · 补读文件` : "已读文件"} {result.files_read} · 模型请求 {result.model_attempts}/{result.model_attempt_limit ?? 20}</p>
     <ul>{visiblePairs.map((pair, index) => {
       const ids = atlas?.relations.filter(relation =>
         (relation.source === pair.source && relation.target === pair.target) ||

@@ -29,17 +29,25 @@ def load_env() -> None:
     if not ENV_PATH.exists():
         return
     process_keys = set(os.environ)
-    for raw_line in ENV_PATH.read_text().splitlines():
+    for key, value in read_env(ENV_PATH).items():
+        # A process-level setting, including its old alias, overrides the file.
+        alias = legacy_env_key(key) if key.startswith("POROS_") else key.replace("KLEOS_", "POROS_", 1)
+        if key not in process_keys and alias not in process_keys:
+            os.environ.setdefault(key, value)
+
+
+def read_env(path: Path) -> dict[str, str]:
+    values = {}
+    for raw_line in path.read_text().splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
         key = key.strip()
         value = value.strip().strip('"').strip("'")
-        # A process-level setting, including its old alias, overrides the file.
-        alias = legacy_env_key(key) if key.startswith("POROS_") else key.replace("KLEOS_", "POROS_", 1)
-        if key and key not in process_keys and alias not in process_keys:
-            os.environ.setdefault(key, value)
+        if key:
+            values.setdefault(key, value)
+    return values
 
 
 def env_bool(key: str, default: bool) -> bool:

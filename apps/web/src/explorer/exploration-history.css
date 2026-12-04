@@ -1,6 +1,8 @@
 .exploration-history-dialog { box-sizing: border-box; width: min(960px, calc(100% - 32px)); max-width: none; height: min(760px, calc(100dvh - 48px)); max-height: none; padding: 0; border: 1px solid #b9c2bf; border-radius: 8px; background: #fff; color: #242827; font: 14px/1.5 system-ui, sans-serif; letter-spacing: 0; box-shadow: 0 20px 80px #0004; }
 .exploration-history-dialog::backdrop { background: #10181370; }
 .agent-chat .agent-session-nav .exploration-records-button { display: flex; align-items: center; flex: 1; justify-content: flex-start; gap: 7px; min-width: 0; padding: 0 10px; }
+.exploration-records-button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.exploration-records-button > svg { flex-shrink: 0; }
 .research-background { margin-bottom: 16px; border-bottom: 1px solid #dce3df; padding-bottom: 10px; }
 .research-background > summary { color: #65716b; font-size: 12px; cursor: pointer; }
 .exploration-record { border-bottom: 1px solid #dce3df; padding: 0 0 20px; margin-bottom: 20px; }
@@ -8,6 +10,7 @@
 .record-heading > svg { flex-shrink: 0; margin-top: 3px; color: #35735d; }
 .record-heading > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .record-heading h3 { font-size: 15px; margin: 0; }
+.record-current { display: block; margin-top: 4px; color: #16674f; font-size: 12px; font-weight: 600; }
 .record-heading p { color: #65716b; font-size: 12px; margin: 6px 0; }
 .record-heading > button { flex-shrink: 0; }
 .record-versions { margin: 12px 0 0 28px; }

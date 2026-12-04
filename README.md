@@ -10,7 +10,9 @@
 
 </div>
 
-![POROS：项目图谱、证据详情与多项目选集](docs/assets/selection-volume-2026-11/four-desktop.png)
+![POROS Explorer：图谱工作区与右侧探索对话](docs/assets/explorer.png)
+
+*当前版本界面，使用历史公开项目样本展示；不是本轮实时检索结果，源码不附带示例会话。*
 
 用一句话描述想找的项目，让 AI 搜索、阅读 README 并构建图谱；选出感兴趣的项目，再进入独立研究，比较设计、追问实现与可借鉴之处。
 
@@ -22,7 +24,7 @@
 
 ## 本地运行
 
-准备 [Node.js](https://nodejs.org/en/download) 22.12+、[pnpm](https://pnpm.io/installation) 11 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。uv 会管理 Python 环境，无需手动创建虚拟环境。
+准备 [Node.js](https://nodejs.org/en/download) 22.13+、[pnpm](https://pnpm.io/installation) 11 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。uv 会管理 Python 环境，无需手动创建虚拟环境。
 
 ### 1. 下载并配置 API
 
@@ -34,7 +36,7 @@ uv run --frozen python -m poros_api.setup
 
 按提示选择 **Gemini** 或 **OpenAI-compatible**，填写 API key 和模型名；兼容接口还需填写供应商的 Base URL。GitHub token 可留空，填写后可提高查询限额。
 
-配置会保存在 `apps/api/.env`，只需做一次。向导不会覆盖已有文件，也不会发起付费请求。
+配置会保存在 `apps/api/.env`，只需做一次。填错格式不会保存；已有完整配置保持不变，不完整配置可重新填写。更换模型时运行同一命令加 `--model`，不会改动其他设置，也不会发起付费请求。
 
 没有 GitHub token？按 [三步配置说明](docs/configuration.md#github-token-快速配置) 创建公开仓库只读凭据，也可以先留空试用。
 

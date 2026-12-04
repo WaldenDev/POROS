@@ -159,6 +159,62 @@ class ReleaseSetupTests(unittest.TestCase):
             self.assertEqual(llm.request_llm_json("system", "prompt"), {"ok": True})
             complete.assert_called_once_with("system", "prompt")
 
+    def test_invalid_first_configuration_does_not_create_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / ".env"
+            with patch("builtins.input", side_effect=["2", "not-a-url", "model"]), \
+                    patch.object(setup, "getpass", side_effect=["", "key"]):
+                with self.assertRaises(LLMProviderError):
+                    setup.configure(path)
+            self.assertFalse(path.exists())
+
+    def test_partial_configuration_can_be_repaired(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / ".env"
+            path.write_text("# keep me\nGITHUB_TOKEN=existing\nPOROS_DB_PATH=data/custom.db\n")
+            with patch("builtins.input", side_effect=["2", "https://example.test/v1", "model"]), \
+                    patch.object(setup, "getpass", return_value="key"):
+                setup.configure(path)
+            values = config.read_env(path)
+            self.assertEqual(values["GITHUB_TOKEN"], "existing")
+            self.assertEqual(values["POROS_DB_PATH"], "data/custom.db")
+            self.assertEqual(values["POROS_OPENAI_API_KEY"], "key")
+            self.assertIn("# keep me", path.read_text())
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            before = path.read_bytes()
+            with patch("builtins.input", side_effect=AssertionError("No unsolicited overwrite")):
+                setup.configure(path)
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_explicit_model_update_is_atomic_and_preserves_other_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / ".env"
+            path.write_text("GITHUB_TOKEN=existing\nPOROS_LLM_PROVIDER=gemini\nGEMINI_KEY=old\n")
+            before = path.read_bytes()
+            with patch("builtins.input", side_effect=["2", "https://example.test/v1", "model"]), \
+                    patch.object(setup, "getpass", return_value=""):
+                with self.assertRaises(LLMProviderError):
+                    setup.configure(path, replace_model=True)
+            self.assertEqual(path.read_bytes(), before)
+            with patch("builtins.input", side_effect=["2", "https://example.test/v1", "model"]), \
+                    patch.object(setup, "getpass", return_value="new"):
+                setup.configure(path, replace_model=True)
+            self.assertEqual(config.read_env(path)["GITHUB_TOKEN"], "existing")
+            self.assertEqual(config.read_env(path)["POROS_LLM_PROVIDER"], "openai")
+
+    def test_optional_provider_must_be_explicitly_registered(self):
+        adapter = llm.Provider(lambda: "extension-model", lambda: True, lambda s, p: {"ok": True})
+        with patch.dict(llm._extensions, {}, clear=True), patch.dict(os.environ, {"POROS_LLM_PROVIDER": "extension"}):
+            self.assertFalse(llm.llm_available())
+            with self.assertRaises(LLMProviderError):
+                llm._request_once("extension", "s", "p")
+            llm.register_provider("extension", adapter)
+            self.assertEqual(llm.llm_model(), "extension-model")
+            self.assertTrue(llm.llm_available())
+            self.assertEqual(llm.request_llm_json("s", "p"), {"ok": True})
+            with self.assertRaises(ValueError):
+                llm.register_provider("extension", adapter)
+
 
 if __name__ == "__main__":
     unittest.main()
