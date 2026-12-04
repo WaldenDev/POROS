@@ -9,10 +9,16 @@ import unittest
 from unittest.mock import MagicMock, Mock, patch
 from urllib.error import HTTPError, URLError
 
-from poros_api import agent_jobs, config, explorer_agent, gemini_provider, llm, llm_resilience as resilience, openai_provider
-from poros_api.explorer_search_intent import SearchIntent
-from poros_api.explorer_session_store import ExplorerSessionStore
-from poros_api.llm_contracts import LLMProviderError
+from poros_api import config
+from poros_api.exploration import agent_jobs
+from poros_api.exploration import explorer_agent
+from poros_api.infra import gemini_provider
+from poros_api.infra import llm
+from poros_api.infra import llm_resilience as resilience
+from poros_api.infra import openai_provider
+from poros_api.exploration.explorer_search_intent import SearchIntent
+from poros_api.sessions.explorer_session_store import ExplorerSessionStore
+from poros_api.infra.llm_contracts import LLMProviderError
 
 
 class ResilienceTests(unittest.TestCase):

@@ -9,8 +9,8 @@ import sqlite3
 import shutil
 from uuid import uuid4
 
-from .database import connect
-from .document_files import document_root, read_blob, write_blob
+from poros_api.infra.database import connect
+from poros_api.infra.document_files import document_root, read_blob, write_blob
 
 
 def document_inventory(conn):

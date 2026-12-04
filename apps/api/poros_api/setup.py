@@ -6,11 +6,11 @@ import os
 from pathlib import Path
 import tempfile
 
-from .config import ENV_PATH, get_settings, read_env
-from .llm import llm_available, llm_model, llm_provider
-from .openai_provider import configuration, validate_configuration
-from .llm_contracts import LLMProviderError
-from .github_client import GitHubClient, GitHubProviderError
+from poros_api.config import ENV_PATH, get_settings, read_env
+from poros_api.infra.llm import llm_available, llm_model, llm_provider
+from poros_api.infra.openai_provider import configuration, validate_configuration
+from poros_api.infra.llm_contracts import LLMProviderError
+from poros_api.infra.github_client import GitHubClient, GitHubProviderError
 
 
 def github_help() -> None:

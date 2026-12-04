@@ -9,8 +9,10 @@ from urllib.error import HTTPError
 
 from fastapi.testclient import TestClient
 
-from poros_api import config, llm, openai_provider, setup
-from poros_api.llm_contracts import LLMProviderError
+from poros_api import config, setup
+from poros_api.infra import llm
+from poros_api.infra import openai_provider
+from poros_api.infra.llm_contracts import LLMProviderError
 from poros_api.public_main import app
 
 
@@ -29,7 +31,7 @@ class ReleaseSetupTests(unittest.TestCase):
         env_file = patch.object(config, "load_env")
         env_file.start()
         self.addCleanup(env_file.stop)
-        sleep = patch("poros_api.llm_resilience.time.sleep")
+        sleep = patch("poros_api.infra.llm_resilience.time.sleep")
         sleep.start()
         self.addCleanup(sleep.stop)
 
@@ -147,7 +149,7 @@ class ReleaseSetupTests(unittest.TestCase):
 
     def test_no_model_still_allows_metadata_search(self):
         with patch.dict(os.environ, {"POROS_OPENAI_API_KEY": ""}), \
-                patch("poros_api.explorer.cached", return_value={"items": []}):
+                patch("poros_api.exploration.explorer.cached", return_value={"items": []}):
             with TestClient(app) as client:
                 response = client.post("/api/explore/search", json={"query": "test"})
                 self.assertEqual(response.status_code, 200)

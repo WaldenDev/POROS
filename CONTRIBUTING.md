@@ -16,6 +16,8 @@
 
 ## 提交边界
 
+代码按职责组织：后端 `apps/api/poros_api/` 下的 `exploration` 负责找项目，`research` 负责固定项目研究，`knowledge` 管材料与关系，`sessions` 管过程记录，`infra` 管外部接入和存储基础。前端主页面在 `apps/web/src/explorer/`，图谱、聊天、项目资料和历史分别在 `graph`、`chat`、`projects`、`history`；专用样式和 hook 与组件就近维护。稳定启动入口不变，不为少量文件继续细分目录。
+
 - 不提交 `.env`、token、数据库、个人路径、私人对话或运行日志。
 - 不把旧工作台和未完成的实验模块带入公开版。
 - 提交新关系策略时保留证据来源与缺失信息，避免将推断描述为事实。

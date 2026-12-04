@@ -5,14 +5,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .atlas_jobs import router as atlas_router
-from .explorer import router as explorer_router
-from .llm import llm_available
-from .agent_jobs import router as agent_router
-from .explorer_sessions import router as sessions_router
-from .explorer_session_store import get_session_store
-from .atlas_store import AtlasStore
-from .project_dossiers import router as dossiers_router
+from poros_api.knowledge.atlas_jobs import router as atlas_router
+from poros_api.exploration.explorer import router as explorer_router
+from poros_api.infra.llm import llm_available
+from poros_api.exploration.agent_jobs import router as agent_router
+from poros_api.sessions.explorer_sessions import router as sessions_router
+from poros_api.sessions.explorer_session_store import get_session_store
+from poros_api.knowledge.atlas_store import AtlasStore
+from poros_api.knowledge.project_dossiers import router as dossiers_router
 
 
 @asynccontextmanager
