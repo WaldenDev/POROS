@@ -10,11 +10,11 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from poros_api import explorer_graph_history as history
-from poros_api.atlas_store import AtlasStore
-from poros_api.database import connect, migrate
+from poros_api.sessions import explorer_graph_history as history
+from poros_api.knowledge.atlas_store import AtlasStore
+from poros_api.infra.database import connect, migrate
 from poros_api.database_maintenance import backup, inspect_database, prune_cache
-from poros_api.explorer_session_store import ExplorerSessionStore
+from poros_api.sessions.explorer_session_store import ExplorerSessionStore
 
 
 def first_migration(conn):

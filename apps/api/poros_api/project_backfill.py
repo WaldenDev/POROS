@@ -7,15 +7,15 @@ from time import monotonic
 
 from pydantic import ValidationError
 
-from .atlas_sources import digest
-from .atlas_store import AtlasStore
-from .explorer import cached
-from .explorer_session_store import ExplorerSessionStore
-from .github_client import GitHubProviderError
-from .graph_admission import REASONS
-from .llm import LLMProviderError
-from .llm_resilience import call_context
-from .readme_baseline import BaselineReader, BaselineUnavailable, ReadingBudget, baseline_summary
+from poros_api.knowledge.atlas_sources import digest
+from poros_api.knowledge.atlas_store import AtlasStore
+from poros_api.exploration.explorer import cached
+from poros_api.sessions.explorer_session_store import ExplorerSessionStore
+from poros_api.infra.github_client import GitHubProviderError
+from poros_api.knowledge.graph_admission import REASONS
+from poros_api.infra.llm import LLMProviderError
+from poros_api.infra.llm_resilience import call_context
+from poros_api.knowledge.readme_baseline import BaselineReader, BaselineUnavailable, ReadingBudget, baseline_summary
 
 
 def archived_snapshot(library, repo):

@@ -21,27 +21,27 @@ import {
   Layers,
   RefreshCw,
 } from "lucide-react";
-import AtlasKnowledge, { GroundedRelation } from "./AtlasKnowledge";
-import AtlasPanel from "./AtlasPanel";
-import { routeNeighborhood } from "./landscapeData";
+import AtlasKnowledge, { GroundedRelation } from "./projects/AtlasKnowledge";
+import AtlasPanel from "./projects/AtlasPanel";
+import { routeNeighborhood } from "./projects/landscapeData";
 import { roles } from "./contracts";
 import type { Repo, ExpansionMode } from "./api";
 import ExpansionPanel, { RelationDetails } from "./ExpansionPanel";
 import { useExplorer } from "./useExplorer";
-import GraphToolbar from "./GraphToolbar";
-import ProjectSelection, { ProjectCheck } from "./ProjectSelection";
-import { useProjectSelection } from "./useProjectSelection";
+import GraphToolbar from "./graph/GraphToolbar";
+import ProjectSelection, { ProjectCheck } from "./projects/ProjectSelection";
+import { useProjectSelection } from "./projects/useProjectSelection";
 import { DEFAULT_FILTERS, type SearchFilters } from "./searchFilters";
 import { readPreference } from "../storage";
 import "./theme.css";
 import "./explorer.css";
 import "./workspace.css";
-import AgentChat, { type AgentChatHandle } from "./AgentChat";
-import HistoryPreview from "./HistoryPreview";
-import RepoPopover from "./RepoPopover";
-import ProjectDossier from "./ProjectDossier";
-import { useExplorerSession, type ExplorerSessionController } from "./useExplorerSession";
-const GraphScene = lazy(() => import("./GraphScene"));
+import AgentChat, { type AgentChatHandle } from "./chat/AgentChat";
+import HistoryPreview from "./history/HistoryPreview";
+import RepoPopover from "./projects/RepoPopover";
+import ProjectDossier from "./projects/ProjectDossier";
+import { useExplorerSession, type ExplorerSessionController } from "./history/useExplorerSession";
+const GraphScene = lazy(() => import("./graph/GraphScene"));
 class GraphBoundary extends Component<
   { children: ReactNode; onList: () => void },
   { failed: boolean }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAtlas } from "./useAtlas";
+import { useAtlas } from "./projects/useAtlas";
 import { DEFAULT_FILTERS, type SearchFilters } from "./searchFilters";
 import {
   fetchExplore,
