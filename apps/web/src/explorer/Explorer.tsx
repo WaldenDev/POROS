@@ -28,7 +28,6 @@ import { roles } from "./contracts";
 import type { Repo, ExpansionMode } from "./api";
 import ExpansionPanel, { RelationDetails } from "./ExpansionPanel";
 import { useExplorer } from "./useExplorer";
-import { isStaticPreview } from "./debug/mode";
 import GraphToolbar from "./GraphToolbar";
 import ProjectSelection, { ProjectCheck } from "./ProjectSelection";
 import { useProjectSelection } from "./useProjectSelection";
@@ -43,9 +42,6 @@ import RepoPopover from "./RepoPopover";
 import ProjectDossier from "./ProjectDossier";
 import { useExplorerSession, type ExplorerSessionController } from "./useExplorerSession";
 const GraphScene = lazy(() => import("./GraphScene"));
-const StaticExplorer = import.meta.env.DEV || import.meta.env.MODE === "demo"
-  ? lazy(() => import("./debug/StaticExplorer"))
-  : null;
 class GraphBoundary extends Component<
   { children: ReactNode; onList: () => void },
   { failed: boolean }
@@ -86,16 +82,6 @@ function readSaved(readOnly = false): Repo[] {
   }
 }
 export default function Explorer() {
-  if (StaticExplorer && isStaticPreview(import.meta.env.DEV, window.location.search, import.meta.env.MODE === "demo")) {
-    return (
-      <Suspense fallback={<div className="explorer scene-message" role="status">加载历史快照…</div>}>
-        <StaticExplorer View={ExplorerView} />
-      </Suspense>
-    );
-  }
-  return <LiveExplorer />;
-}
-function LiveExplorer() {
   const ex = useExplorer();
   const [agentBusy, setAgentBusy] = useState(false);
   const session = useExplorerSession(ex, agentBusy);
@@ -106,7 +92,7 @@ function LiveExplorer() {
   return <ExplorerView key={`${session.id}:${session.generation}`} ex={{ ...ex, busy: ex.busy || agentBusy }}
     onAgentBusy={setAgentBusy} session={session} />;
 }
-function ExplorerView({ ex: explorer, readOnly = false, onAgentBusy = () => {}, session }: {
+export function ExplorerView({ ex: explorer, readOnly = false, onAgentBusy = () => {}, session }: {
   ex: ReturnType<typeof useExplorer>;
   readOnly?: boolean;
   onAgentBusy?: (busy: boolean) => void;

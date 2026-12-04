@@ -120,3 +120,14 @@ class ProjectLibrary:
             return [dict(r) for r in conn.execute("""SELECT id,kind,focus,model,prompt_version,created_at
                 FROM project_dossiers WHERE repo_id=? AND kind=? AND focus=? ORDER BY created_at DESC,id LIMIT ?""",
                 (repo_id, kind, focus.strip().casefold(), max(1, min(limit, 100))))]
+
+    def focused_at_revision(self, repo_id, name, commit, *, limit=100):
+        """Candidate evidence only; callers still validate each citation and choose relevance."""
+        with connect(self.path, readonly=True) as conn:
+            rows = conn.execute("""SELECT p.id,p.payload FROM project_dossiers p
+                WHERE p.repo_id=? AND p.kind='focused' AND EXISTS (
+                    SELECT 1 FROM dossier_documents x JOIN repository_documents d ON d.id=x.document_id
+                    WHERE x.dossier_id=p.id AND d.repo_id=p.repo_id
+                    AND lower(d.name)=lower(?) AND d.commit_sha=?)
+                ORDER BY p.created_at DESC,p.id LIMIT ?""", (repo_id, name, commit, max(1, min(limit, 100))))
+            return [{"id": row[0], **json.loads(row[1])} for row in rows]

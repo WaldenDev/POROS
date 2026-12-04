@@ -18,9 +18,13 @@ class NoRedirect(HTTPRedirectHandler):
 
 def configuration() -> tuple[str, str, str]:
     get_settings()
-    base = (env_value("POROS_OPENAI_BASE_URL", "") or "").strip().rstrip("/")
-    key = (env_value("POROS_OPENAI_API_KEY", "") or "").strip()
-    model = (env_value("POROS_OPENAI_MODEL", "") or "").strip()
+    return validate_configuration(env_value("POROS_OPENAI_BASE_URL", "") or "",
+                                  env_value("POROS_OPENAI_API_KEY", "") or "",
+                                  env_value("POROS_OPENAI_MODEL", "") or "")
+
+
+def validate_configuration(base: str, key: str, model: str) -> tuple[str, str, str]:
+    base, key, model = base.strip().rstrip("/"), key.strip(), model.strip()
     if not all((base, key, model)):
         raise LLMProviderError("Set POROS_OPENAI_BASE_URL, POROS_OPENAI_API_KEY and POROS_OPENAI_MODEL in apps/api/.env.")
     try:

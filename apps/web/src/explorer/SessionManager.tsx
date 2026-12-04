@@ -23,7 +23,7 @@ export default function SessionManager({ session, busy }: { session: ExplorerSes
   }
   return <>
     <nav className="agent-session-nav" aria-label="会话管理">
-      <ExplorationHistory session={session} busy={busy} />
+      <ExplorationHistory session={session} busy={busy} title={currentTitle || "新探索"} />
       <button type="button" title="新建会话" aria-label="新建会话" disabled={disabled} onClick={() => void session.create()}><Plus size={17} /></button>
       <button type="button" title="重命名会话" aria-label="重命名会话" disabled={disabled} onClick={() => open("rename")}><Pencil size={15} /></button>
       <button type="button" title="删除会话" aria-label="删除会话" disabled={disabled} onClick={() => open("delete")}><Trash2 size={15} /></button>

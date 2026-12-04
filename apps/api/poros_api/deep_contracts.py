@@ -8,7 +8,14 @@ from .atlas_contracts import FactDraft, Quote, RelationDraft, StrictModel
 from .deep_prompt import SYSTEM as SYSTEM
 
 LIMIT = 20
-VERSION = "deep-dive.6"
+MAX_PROJECTS = 7
+WORKER_ATTEMPTS = 8
+COORDINATOR_ATTEMPTS = 4
+VERSION = "deep-dive.9"
+
+
+def model_attempt_limit(project_count):
+    return max(LIMIT, WORKER_ATTEMPTS * min(MAX_PROJECTS, project_count) + COORDINATOR_ATTEMPTS)
 
 
 class FileRead(StrictModel):
@@ -46,16 +53,21 @@ class PairVerdict(StrictModel):
     reason: str = Field(min_length=4, max_length=280)
 
 
+class ResearchTask(StrictModel):
+    question: str = Field(min_length=8, max_length=500)
+    repo_ids: list[str] = Field(min_length=1, max_length=7)
+
+
 class DeepAction(StrictModel):
     tool: Literal["repo_map", "search_code", "read_symbol", "follow_symbol",
-                  "list_files", "read_files", "recall_context", "record_facts", "finish"]
+                  "list_files", "read_files", "recall_context", "record_facts", "delegate", "finish"]
     repo_id: str = ""
     directory: str = Field(default="", max_length=512)
     query: str = Field(default="", max_length=200)
     symbol_id: str = Field(default="", max_length=64)
     offset: int = Field(default=0, ge=0, le=5000)
     references: list[str] = Field(default_factory=list, max_length=4)
-    section: Literal["readings", "navigation", "facts"] = "readings"
+    section: Literal["readings", "navigation", "facts", "library"] = "readings"
     files: list[FileRead] = Field(default_factory=list, max_length=4)
     facts: list[object] = Field(default_factory=list, max_length=12)
     relations: list[object] = Field(default_factory=list, max_length=24)
@@ -63,3 +75,17 @@ class DeepAction(StrictModel):
     focus: str = Field(default="", max_length=280)
     summary: str = Field(default="", max_length=2000)
     open_questions: list[str] = Field(default_factory=list, max_length=5)
+    tasks: list[ResearchTask] = Field(default_factory=list, max_length=MAX_PROJECTS)
+
+
+class ResearchFinding(StrictModel):
+    claim: str = Field(min_length=4, max_length=700)
+    fact_ids: list[str] = Field(default_factory=list, max_length=12)
+    facts: list[LineFact] = Field(default_factory=list, max_length=6)
+
+
+class WorkerAction(DeepAction):
+    tool: Literal["repo_map", "search_code", "read_symbol", "follow_symbol",
+                  "list_files", "read_files", "recall_context", "record_facts", "finish"]
+    fact_ids: list[str] = Field(default_factory=list, max_length=48)
+    findings: list[ResearchFinding] = Field(default_factory=list, max_length=8)

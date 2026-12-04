@@ -17,6 +17,7 @@ from .llm_contracts import LLMProviderError
 from .llm_resilience import call_context
 from .agent_metrics import run_metrics
 from .llm_budget import AttemptBudget, attempt_context
+from .deep_contracts import model_attempt_limit
 from . import explorer_research as research
 
 router = APIRouter(prefix="/api/explore/agent")
@@ -29,6 +30,7 @@ logger = logging.getLogger(__name__)
 def _work(id, payload, previous):
     store = get_session_store()
     calls = {}
+    calls_lock = Lock()
     def publish(event=None, **values):
         with _lock:
             record = _jobs[id]
@@ -46,6 +48,10 @@ def _work(id, payload, previous):
                 store.save_run(record)
 
     def model_event(value):
+        with calls_lock:
+            record_model_event(value)
+
+    def record_model_event(value):
         calls[value["call_id"]] = value
         event = None
         if value["status"] == "retrying":
@@ -157,7 +163,8 @@ def start(payload: AgentRequest):
                   "branch_id": context["branch_id"], "base_state_id": context["state_id"],
                   "mode": payload.action, "budget_unit": "model_calls" if payload.action == "deep_dive" else "steps",
                   "graph": previous.get("graph"), "atlas": previous.get("atlas"), "answer": "", "error": "",
-                  "budget": {"used": 0, "limit": 20 if payload.action == "deep_dive" else TOOL_LIMIT},
+                  "budget": {"used": 0, "limit": model_attempt_limit(len(set(payload.repositories)))
+                             if payload.action == "deep_dive" else TOOL_LIMIT},
                   "checkpoint": previous.get("checkpoint") if payload.resume else {
                       "version": 1, "kind": payload.action, "search": None, "tool_history": [], "analyzed": False,
                       "candidate_pool": previous.get("candidate_state"),
@@ -172,7 +179,8 @@ def start(payload: AgentRequest):
             raise HTTPException(404, "会话已删除，请重新载入。") from None
         _jobs[id] = {**record, "active": True, "cancel": Event()}
     _executor.submit(_work, id, payload, deepcopy(previous))
-    return {"id": id, "session_id": session_id, "branch_id": record["branch_id"], "base_state_id": record["base_state_id"]}
+    return {"id": id, "session_id": session_id, "branch_id": record["branch_id"],
+            "base_state_id": record["base_state_id"], "budget": record["budget"]}
 
 
 @router.get("/runs/{id}")

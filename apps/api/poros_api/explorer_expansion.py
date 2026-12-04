@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from dataclasses import replace
 from urllib.parse import quote
 from pydantic import ValidationError
-from .discovery_contracts import SearchBrief
+from .search_contracts import SearchBrief
 from .expansion_contracts import ExpansionRequest, ExpansionRelation, RelationDecisions
 from .expansion_evidence import (
     documents,
@@ -17,7 +17,7 @@ from .expansion_evidence import (
     GENERIC,
 )
 from .llm import llm_available, llm_provider, request_llm_json, LLMProviderError
-from .models import UserProfile
+from .profile_contracts import UserProfile
 from .github_client import GitHubProviderError
 from .explorer_filters import apply_filters, matches_filters
 from .search_agent import (

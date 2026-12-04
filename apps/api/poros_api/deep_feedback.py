@@ -17,6 +17,7 @@ def action_arguments(action):
         "list_files": ("repo_id", "directory"), "read_files": ("repo_id", "files"),
         "recall_context": ("repo_id", "section", "query", "offset", "references"),
         "record_facts": ("facts",), "finish": ("relations", "pairs", "summary"),
+        "delegate": ("tasks",),
     }
     return action.model_dump(include=set(fields[action.tool]))
 

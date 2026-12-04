@@ -11,7 +11,9 @@ from .atlas_sources import digest, now
 from .atlas_validation import explicit_reference, ground_understanding
 from .deep_contracts import DeepFact, DeepRelation, LineFact, PairVerdict, VERSION
 from .deep_context import prepare_context
+from .deep_memory import restore_evidence
 from .deep_feedback import validation_feedback
+from .deep_tasks import task_reports
 
 
 class SourceQuote(Quote):
@@ -53,12 +55,15 @@ def initial_state(repos, question, library, base_atlas):
         old = previous.get(repo["id"], {})
         if old.get("name", "").casefold() == repo["name"].casefold():
             _reuse_graph_facts(items[repo["id"]], old, dossier, library)
-    return {"version": VERSION, "repositories": deepcopy(repos), "question": question, "items": items,
+    state = {"version": VERSION, "repositories": deepcopy(repos), "question": question, "items": items,
             "reused_facts": sum(len(item["facts"]) for item in items.values()),
             "base_atlas": deepcopy(base_atlas), "revisions": {}, "documents": [], "directories": {},
             "relations": [], "warnings": [], "history": [],
             "pairs": [{"source": a["id"], "target": b["id"], "status": "unexamined", "reason": "尚未分析"}
                       for a, b in combinations(repos, 2)]}
+    restore_evidence(state, library)
+    state["reused_facts"] = sum(len(item["facts"]) for item in items.values())
+    return state
 
 
 def _reuse_graph_facts(item, old, baseline, library):
@@ -262,7 +267,8 @@ def coverage(state, attempts, cached=False):
             "examined_pairs": examined, "reused_facts": state.get("reused_facts"),
             "scope": [r["name"] for r in state["repositories"]], "pairs": deepcopy(state["pairs"]),
             "files_read": len({(d["repo_id"], d.get("commit"), d.get("path")) for d in state["documents"]}),
-            "model_attempts": attempts, "cached": cached}
+            "model_attempts": attempts, "model_attempt_limit": state.get("model_attempt_limit", 20),
+            "cached": cached, "research_tasks": task_reports(state)}
 
 
 def outcome(state, attempts, cached=False):

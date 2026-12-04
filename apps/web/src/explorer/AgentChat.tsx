@@ -64,6 +64,7 @@ export default function AgentChat({ ex, onBusy, selectedNames, onRemoveSelected,
   const isDeepDive = runState?.mode === "deep_dive";
   const modelAttempts = runState?.budget_unit === "model_calls" && runState.budget
     ? runState.budget.used : runState?.deep_dive?.model_attempts ?? runState?.atlas?.deep_dive?.model_attempts ?? coverage?.model_attempts ?? budget.used;
+  const modelLimit = runState?.budget?.limit ?? runCoverage?.model_attempt_limit ?? 20;
   const locked = busy || ex.busy || ex.atlas.busy || session.managing;
   const restoreScope = useRef(onRestoreScope); restoreScope.current = onRestoreScope;
   useImperativeHandle(ref, () => ({ deepDive: () => { void send(undefined, true); } }));
@@ -175,17 +176,19 @@ export default function AgentChat({ ex, onBusy, selectedNames, onRemoveSelected,
           repositories: (selectedNames.length ? selectedNames : ex.data.repos.map(r => r.name)).slice(0, 12),
         } : {}),
       };
-      const started = await fetchExplore<{ id: string; session_id: string }>("/agent/runs", payload, request.signal, 15000);
+      const started = await fetchExplore<{ id: string; session_id: string; budget?: AgentRun["budget"] }>("/agent/runs", payload, request.signal, 15000);
       if (request.signal.aborted) return;
       if (started.session_id && started.session_id !== session.id) throw new Error("任务会话不匹配，未应用结果。");
       id.current = started.id; activeId.current = started.id;
       observedRun.current = true;
       setSubmitting(false);
+      const nextBudget = started.budget ?? { used: 0, limit: deep ? 20 : 10 };
       setRunState({ id: started.id, status: "queued", events: [], graph: null, atlas: null, answer: "", error: "",
+        budget: nextBudget,
         ...(deep ? { mode: "deep_dive", budget_unit: "model_calls" } : {}) });
       setMessages(next.map(m => m.resumeId === resumeId && resumeId ? { ...m, continued: true } : m));
       if (!resumeId) setDraft("");
-      setEvents([]); setBudget({ used: 0, limit: deep ? 20 : 10 });
+      setEvents([]); setBudget(nextBudget);
       await poll(started.id, request);
     } catch (reason) {
       if (!request.signal.aborted) {
@@ -212,7 +215,7 @@ export default function AgentChat({ ex, onBusy, selectedNames, onRemoveSelected,
         <ArrowLeft size={16} />返回项目探索</button></div>}
     <div className="agent-task-status" role="status" aria-label="本轮任务状态" data-tone={status.tone}>
       <strong>{status.label}</strong>{runState && !submitting && <span>{isDeepDive
-        ? `模型请求 ${modelAttempts}/20` : `执行步骤 ${budget.used} / ${budget.limit}`}</span>}
+        ? `模型请求 ${modelAttempts}/${modelLimit}` : `执行步骤 ${budget.used} / ${budget.limit}`}</span>}
     </div>
     <div className="agent-messages" ref={history} role="log" aria-live="polite">
       {!messages.length && <p className="agent-welcome">这次想探索什么方向？</p>}
@@ -260,7 +263,7 @@ export default function AgentChat({ ex, onBusy, selectedNames, onRemoveSelected,
         locked ? "请等待当前任务结束或停止" : "按输入内容深挖选中项目；空白时探索设计联系与差异"}>
         <button className="chat-deep-dive" type="button" disabled={selectedNames.length < 2 || selectedNames.length > MAX_SELECTION || locked || Boolean(session.error)}
           onClick={() => void send(undefined, true)}><ScanSearch size={16} />{research && runState ? "继续深挖" : "开始深挖"}</button>
-      </span> : <span>{isDeepDive ? `模型请求 ${modelAttempts}/20` : `每轮最多 ${budget.limit} 个执行步骤`}</span>}
+      </span> : <span>{isDeepDive ? `模型请求 ${modelAttempts}/${modelLimit}` : `每轮最多 ${budget.limit} 个执行步骤`}</span>}
         {busy ? <button type="button" disabled={!activeId.current || stopping} onClick={() => void stop()} title="停止后续步骤" aria-label="停止探索"><Square size={17} /></button>
           : <button disabled={!draft.trim() || session.managing || ex.busy || ex.atlas.busy || Boolean(session.error)} title="发送需求" aria-label="发送需求"><Send size={18} /></button>}
       </footer>

@@ -1,6 +1,7 @@
 """Bounded model views over durable investigation material; no network or model calls."""
 
 from copy import deepcopy
+from itertools import zip_longest
 import json
 import re
 
@@ -35,12 +36,12 @@ def reading_view(doc):
                                      enumerate(doc["text"].splitlines(keepends=True), doc["start_line"]))}
 
 
-def remember_reading(state, doc):
+def remember_reading(state, doc, *, activate=True):
     doc = {**doc, "window_id": window_id(doc)}
     if not any(old["window_id"] == doc["window_id"] for old in state["documents"]):
         state["documents"].append(doc)
     active = state.setdefault("active_window_ids", [])
-    if doc["window_id"] not in active:
+    if activate and doc["window_id"] not in active:
         active.append(doc["window_id"])
 
 
@@ -138,26 +139,40 @@ def _rank(values, terms, *, preferred=(), ref_key="id"):
     return [value for _, value in sorted(enumerate(values), key=score, reverse=True)]
 
 
-def build_context(state, remaining_attempts, *, max_chars=MAX_CONTEXT_CHARS):
+def build_context(state, remaining_attempts, *, max_chars=MAX_CONTEXT_CHARS,
+                  action_schema=DeepAction, role="coordinator", research_reports=None):
     prepare_context(state)
     recall = state.get("context_recall", {})
     recent_facts = [ref for entry in state["history"][-3:] for ref in entry.get("fact_ids", [])]
-    preferred = [*recall.get("references", []), *state.get("active_window_ids", []), *recent_facts]
+    reported_facts = [ref for task in research_reports or [] for ref in task.get("fact_ids", [])]
+    preferred = [*recall.get("references", []), *state.get("active_window_ids", []), *recent_facts, *reported_facts]
+    history = deepcopy(state["history"][-8:])
+    for entry in history:
+        if entry.get("tool") == "delegate" and "tasks" in entry:
+            entry["tasks"] = [{k: task[k] for k in ("id", "status") if k in task} for task in entry["tasks"]]
     terms = set(re.findall(r"[a-zA-Z_][a-zA-Z_0-9]{2,}", state["question"] + " " + state.get("focus", "")))
     terms = {term.casefold() for term in terms} - {"the", "and", "for", "from", "with", "what", "how"}
     projects = [{"repo_id": id, "name": repo["name"], "revision": state["revisions"].get(id),
                  "facts": [], "unknowns": state["items"][id]["unknowns"]}
                 for id, repo in ((r["id"], r) for r in state["repositories"])]
     prompt = {"question": state["question"], "current_focus": state.get("focus", ""),
+              "agent_role": role, "research_question": state.get("research_question", state["question"]),
+              "research_tasks": research_reports or [],
               "remaining_attempts": remaining_attempts, "projects": projects, "pairs": state["pairs"],
               "code_capabilities": state.get("code_capabilities", {}),
               "directories": {}, "recent_reading_windows": [], "code_navigation": [],
-              "tool_history": state["history"][-8:], "context_catalog": {}, "recalled_context": recall,
-              "output_schema": DeepAction.model_json_schema(),
+              "tool_history": history, "context_catalog": {}, "recalled_context": recall,
+              "stored_materials": state.get("stored_materials", {}),
+              "output_schema": action_schema.model_json_schema(),
               "record_schemas": {"facts": LineFact.model_json_schema(), "legacy_facts": DeepFact.model_json_schema(),
                                  "relations": DeepRelation.model_json_schema(), "pairs": PairVerdict.model_json_schema()},
               "context_policy": {"max_chars": max_chars, "unit": "serialized_characters_not_tokens",
                                  "omitted_material": "Retained in this investigation. Use recall_context; omission is not absence."}}
+
+    if role == "researcher":
+        prompt["delivery_phase"] = "report_now" if remaining_attempts <= 1 else "investigate"
+        if remaining_attempts <= 1:
+            prompt["output_schema"]["properties"]["tool"]["enum"] = ["finish"]
 
     def add(target, value, limit=max_chars):
         target.append(value)
@@ -175,7 +190,19 @@ def build_context(state, remaining_attempts, *, max_chars=MAX_CONTEXT_CHARS):
     navigation = _rank(state.get("code_navigation", []), terms, preferred=preferred, ref_key="reference")
     latest_navigation = {item["repo_id"]: item["reference"] for item in state.get("code_navigation", [])}
     facts = _rank([f for item in state["items"].values() for f in item["facts"]], terms, preferred=preferred)
-    # Reserve space for feedback and facts; keep each selected reading window whole.
+    by_repo = {project["repo_id"]: project["facts"] for project in projects}
+    ranked = [[f for f in facts if f["repo_id"] == id] for id in by_repo]
+    balanced = [f for batch in zip_longest(*ranked) for f in batch if f is not None]
+    # Findings are the handoff contract. Admit their evidence before raw source windows,
+    # alternating projects so a long first project's quotes cannot starve other projects.
+    for fact in balanced:
+        if fact["id"] in preferred:
+            add(by_repo[fact["repo_id"]], fact, max_chars - 12000)
+    for fact in balanced:
+        target = by_repo[fact["repo_id"]]
+        if fact["id"] not in preferred and len(target) < 8:
+            add(target, fact, max_chars - 22000)
+    # Keep reading windows whole and leave room for navigation feedback.
     for doc in readings:
         if doc["window_id"] in preferred or doc is state["documents"][-1]:
             add(prompt["recent_reading_windows"], reading_view(doc), max_chars - 22000)
@@ -183,11 +210,6 @@ def build_context(state, remaining_attempts, *, max_chars=MAX_CONTEXT_CHARS):
         # Comparing projects should not hide B's map as soon as A is inspected.
         if item["reference"] in preferred or item["reference"] == latest_navigation.get(item["repo_id"]):
             add(prompt["code_navigation"], item, max_chars - 14000)
-    by_repo = {project["repo_id"]: project["facts"] for project in projects}
-    for fact in facts:
-        target = by_repo[fact["repo_id"]]
-        if len(target) < 8 or fact["id"] in preferred:
-            add(target, fact, max_chars - 4000)
     for doc in readings:
         if doc["window_id"] not in {d["window_id"] for d in prompt["recent_reading_windows"]} and len(prompt["recent_reading_windows"]) < 6:
             add(prompt["recent_reading_windows"], reading_view(doc), max_chars - 4000)

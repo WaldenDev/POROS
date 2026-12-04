@@ -7,9 +7,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from .discovery_contracts import SearchBrief
+from .search_contracts import SearchBrief
 from .llm import llm_provider, LLMProviderError, llm_available, request_llm_json
-from .models import UserProfile
+from .profile_contracts import UserProfile
 from .trace import TraceSink, emit_trace
 
 
